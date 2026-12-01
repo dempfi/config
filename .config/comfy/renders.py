@@ -4,12 +4,13 @@ import json
 import os
 import re
 import struct
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 OUTPUT = os.path.expanduser('~/ComfyUI-Shared/output')
 PORT = 8190
-PER_PAGE = 20
+PER_PAGE = 60
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}
 
 known = {}
@@ -84,7 +85,7 @@ def card(files):
     prompts = ''.join(f'<p>{html.escape(text)}</p>' for text in texts(lead['prompt']))
     return (
         f'<section>{figure(lead, "lead")}<div class="passes">{"".join(figure(f, "pass") for f in passes)}</div>'
-        f'<div class="prompt">{prompts}</div></section>'
+        f'<details><summary>{time.strftime("%b %d %H:%M", time.localtime(lead["mtime"]))}</summary>{prompts}</details></section>'
     )
 
 
@@ -95,17 +96,22 @@ def page(number):
     return f'''<!doctype html><html><head><meta charset="utf-8"><title>Renders</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"><style>
 :root {{ color-scheme: dark; font: 13px/1.5 -apple-system, system-ui, sans-serif; background: #111; color: #ddd; }}
-body {{ margin: 0 auto; max-width: 1600px; padding: 24px; }}
-section {{ display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; padding: 24px 0; border-bottom: 1px solid #262626; }}
-.passes {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; align-content: start; }}
-.prompt {{ grid-column: 1 / -1; color: #999; }}
-.prompt p {{ margin: 0 0 8px; }}
+body {{ margin: 0; padding: 12px; }}
+main {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }}
+section {{ display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px; background: #181818; }}
+.passes {{ display: flex; gap: 4px; }}
+.passes figure {{ flex: 1; min-width: 0; }}
 figure {{ margin: 0; }}
-img {{ display: block; width: 100%; height: auto; border-radius: 6px; background: #1b1b1b; }}
-.lead img {{ max-height: 78vh; object-fit: contain; }}
-figcaption {{ margin-top: 4px; color: #888; }}
-.more {{ display: block; padding: 32px; text-align: center; color: #ddd; }}
-</style></head><body>{"".join(card(files) for files in shown)}{older}</body></html>'''
+img {{ display: block; width: 100%; border-radius: 4px; background: #222; }}
+.lead img {{ aspect-ratio: 3 / 4; object-fit: cover; }}
+.pass img {{ aspect-ratio: 1; object-fit: cover; }}
+.lead figcaption {{ display: none; }}
+figcaption {{ overflow: hidden; color: #777; font-size: 10px; white-space: nowrap; text-overflow: ellipsis; }}
+details {{ color: #888; font-size: 11px; }}
+summary {{ cursor: pointer; }}
+details p {{ margin: 4px 0; color: #aaa; }}
+.more {{ display: block; padding: 24px; text-align: center; color: #ddd; }}
+</style></head><body><main>{"".join(card(files) for files in shown)}</main>{older}</body></html>'''
 
 
 class Handler(BaseHTTPRequestHandler):
