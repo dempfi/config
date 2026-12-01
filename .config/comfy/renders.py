@@ -5,11 +5,13 @@ import os
 import re
 import struct
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 OUTPUT = os.path.expanduser('~/ComfyUI-Shared/output')
 PORT = 8190
+COMFY = 'http://127.0.0.1:8188'
 PER_PAGE = 60
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}
 
@@ -70,6 +72,15 @@ def texts(prompt):
     ]
 
 
+def status():
+    try:
+        queue = json.load(urllib.request.urlopen(COMFY + '/queue', timeout=1))
+    except OSError:
+        return {'state': 'stopped', 'waiting': 0}
+    running, waiting = len(queue['queue_running']), len(queue['queue_pending'])
+    return {'state': 'rendering' if running else 'idle', 'waiting': waiting}
+
+
 def label(name):
     return re.sub(r'_?\d+_?\.\w+$', '', name)
 
@@ -123,19 +134,36 @@ dialog figcaption {{ font-size: 11px; }}
 dialog a:focus:not(:focus-visible) {{ outline: none; }}
 dialog p {{ margin: 8px 0 0; color: #bbb; font-size: 13px; line-height: 1.6; user-select: text; }}
 .more {{ display: block; padding: 24px; text-align: center; color: #ddd; }}
-</style></head><body><main>{"".join(card(files) for files in shown)}</main>{older}
+.badge {{ position: fixed; z-index: 1; top: 16px; right: 16px; display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-radius: 999px; background: rgb(24 24 24 / 0.92); color: #bbb; font-size: 12px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.5); }}
+.badge::before {{ width: 8px; height: 8px; border-radius: 50%; background: #666; content: ''; }}
+.badge.rendering::before {{ background: #f5a524; animation: pulse 1s ease-in-out infinite alternate; }}
+.badge.idle::before {{ background: #3ecf6e; }}
+.badge.stopped::before {{ background: #e5484d; }}
+@keyframes pulse {{ to {{ opacity: 0.3; }} }}
+</style></head><body><div class="badge">ComfyUI</div><main>{"".join(card(files) for files in shown)}</main>{older}
 <script>
 document.addEventListener('click', event => {{
   if (event.target.tagName === 'DIALOG') return event.target.close()
   const card = event.target.closest('section')
   if (card && !event.target.closest('dialog')) card.querySelector('dialog').showModal()
 }})
+const badge = document.querySelector('.badge')
+const words = {{ rendering: 'Rendering', idle: 'Idle', stopped: 'ComfyUI stopped' }}
+const refresh = async () => {{
+  const {{ state, waiting }} = await fetch('/status').then(answer => answer.json(), () => ({{ state: 'stopped', waiting: 0 }}))
+  badge.className = `badge ${{state}}`
+  badge.textContent = words[state] + (waiting ? ` · ${{waiting}} queued` : '')
+}}
+refresh()
+setInterval(refresh, 2000)
 </script></body></html>'''
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == '/status':
+            return self.send(200, 'application/json', json.dumps(status()).encode())
         if url.path.startswith('/file/'):
             return self.file(os.path.basename(unquote(url.path[len('/file/'):])))
         number = int(parse_qs(url.query).get('page', ['0'])[0])
