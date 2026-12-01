@@ -78,14 +78,18 @@ def card(files):
     lead = max(files, key=lambda f: f['size'])
     passes = sorted((f for f in files if f is not lead), key=lambda f: f['name'])
     url = lambda f: '/file/' + quote(f['name'])
-    figure = lambda f, kind: (
-        f'<figure class="{kind}"><a href="{url(f)}" target="_blank"><img loading="lazy" src="{url(f)}"></a>'
-        f'<figcaption>{html.escape(label(f["name"]))}</figcaption></figure>'
+    caption = lambda f: f'<figcaption>{html.escape(label(f["name"]))}</figcaption>'
+    thumb = lambda f, kind: f'<figure class="{kind}"><img loading="lazy" src="{url(f)}">{caption(f)}</figure>'
+    full = lambda f, kind: (
+        f'<figure class="{kind}"><a href="{url(f)}" target="_blank"><img loading="lazy" src="{url(f)}"></a>{caption(f)}</figure>'
     )
+    finished = time.strftime('%b %d %H:%M', time.localtime(lead['mtime']))
     prompts = ''.join(f'<p>{html.escape(text)}</p>' for text in texts(lead['prompt']))
     return (
-        f'<section>{figure(lead, "lead")}<div class="passes">{"".join(figure(f, "pass") for f in passes)}</div>'
-        f'<details><summary>{time.strftime("%b %d %H:%M", time.localtime(lead["mtime"]))}</summary>{prompts}</details></section>'
+        f'<section>{thumb(lead, "lead")}<div class="passes">{"".join(thumb(f, "pass") for f in passes)}</div>'
+        f'<time>{finished}</time>'
+        f'<dialog>{full(lead, "lead")}<aside><div class="passes">{"".join(full(f, "pass") for f in passes)}</div>'
+        f'<time>{finished}</time>{prompts}</aside></dialog></section>'
     )
 
 
@@ -98,20 +102,35 @@ def page(number):
 :root {{ color-scheme: dark; font: 13px/1.5 -apple-system, system-ui, sans-serif; background: #111; color: #ddd; }}
 body {{ margin: 0; padding: 12px; }}
 main {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }}
-section {{ display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px; background: #181818; }}
+section {{ display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px; background: #181818; cursor: pointer; }}
+section:hover {{ background: #202020; }}
 .passes {{ display: flex; gap: 4px; }}
 .passes figure {{ flex: 1; min-width: 0; }}
 figure {{ margin: 0; }}
 img {{ display: block; width: 100%; border-radius: 4px; background: #222; }}
-.lead img {{ aspect-ratio: 3 / 4; object-fit: cover; }}
-.pass img {{ aspect-ratio: 1; object-fit: cover; }}
+section > .lead img {{ aspect-ratio: 3 / 4; object-fit: cover; }}
+section > .passes img {{ aspect-ratio: 1; object-fit: cover; }}
 .lead figcaption {{ display: none; }}
 figcaption {{ overflow: hidden; color: #777; font-size: 10px; white-space: nowrap; text-overflow: ellipsis; }}
-details {{ color: #888; font-size: 11px; }}
-summary {{ cursor: pointer; }}
-details p {{ margin: 4px 0; color: #aaa; }}
+time {{ color: #777; font-size: 11px; }}
+dialog {{ width: 94vw; max-width: 1800px; max-height: 94vh; padding: 16px; border: 0; border-radius: 10px; background: #161616; color: #ddd; cursor: default; }}
+dialog[open] {{ display: grid; grid-template-columns: auto minmax(320px, 1fr); gap: 20px; }}
+dialog::backdrop {{ background: rgb(0 0 0 / 0.8); }}
+dialog .lead img {{ width: auto; max-width: 60vw; max-height: calc(94vh - 32px); object-fit: contain; }}
+dialog aside {{ overflow: auto; max-height: calc(94vh - 32px); }}
+dialog .passes {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }}
+dialog figcaption {{ font-size: 11px; }}
+dialog a:focus:not(:focus-visible) {{ outline: none; }}
+dialog p {{ margin: 8px 0 0; color: #bbb; font-size: 13px; line-height: 1.6; user-select: text; }}
 .more {{ display: block; padding: 24px; text-align: center; color: #ddd; }}
-</style></head><body><main>{"".join(card(files) for files in shown)}</main>{older}</body></html>'''
+</style></head><body><main>{"".join(card(files) for files in shown)}</main>{older}
+<script>
+document.addEventListener('click', event => {{
+  if (event.target.tagName === 'DIALOG') return event.target.close()
+  const card = event.target.closest('section')
+  if (card && !event.target.closest('dialog')) card.querySelector('dialog').showModal()
+}})
+</script></body></html>'''
 
 
 class Handler(BaseHTTPRequestHandler):
