@@ -5,8 +5,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 COMFY="$HOME/ComfyUI"
 SHARED="$HOME/ComfyUI-Shared"
 ETC="$(brew --prefix)/etc"
-AGENT="$HOME/Library/LaunchAgents/local.comfyui.plist"
-SERVICE="gui/$(id -u)/local.comfyui"
 
 brew install caddy uv
 
@@ -24,10 +22,14 @@ mkdir -p "$SHARED/models" "$SHARED/input" "$SHARED/output"
 
 mkdir -p "$ETC/caddy"
 cp "$HERE/../caddy/Caddyfile" "$ETC/Caddyfile"
-cp "$HERE/../caddy/comfy.local.caddy" "$ETC/caddy/"
+cp "$HERE/../caddy/comfy.local.caddy" "$HERE/../caddy/renders.local.caddy" "$ETC/caddy/"
 brew services restart caddy
 
-sed "s|__HOME__|$HOME|g" "$HERE/local.comfyui.plist" > "$AGENT"
-launchctl bootout "$SERVICE" 2>/dev/null || true
-while launchctl print "$SERVICE" >/dev/null 2>&1; do sleep 0.2; done
-launchctl bootstrap "gui/$(id -u)" "$AGENT"
+for label in local.comfyui local.renders; do
+  agent="$HOME/Library/LaunchAgents/$label.plist"
+  service="gui/$(id -u)/$label"
+  sed "s|__HOME__|$HOME|g" "$HERE/$label.plist" > "$agent"
+  launchctl bootout "$service" 2>/dev/null || true
+  while launchctl print "$service" >/dev/null 2>&1; do sleep 0.2; done
+  launchctl bootstrap "gui/$(id -u)" "$agent"
+done

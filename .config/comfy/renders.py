@@ -1,0 +1,139 @@
+import hashlib
+import html
+import json
+import os
+import re
+import struct
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, quote, unquote, urlparse
+
+OUTPUT = os.path.expanduser('~/ComfyUI-Shared/output')
+PORT = 8190
+PER_PAGE = 20
+IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}
+
+known = {}
+
+
+def embedded_prompt(path):
+    with open(path, 'rb') as f:
+        f.seek(8)
+        while len(header := f.read(8)) == 8:
+            size, kind = struct.unpack('>I4s', header)
+            if kind == b'IEND':
+                return b''
+            if kind != b'tEXt':
+                f.seek(size + 4, 1)
+                continue
+            key, _, value = f.read(size).partition(b'\0')
+            if key == b'prompt':
+                return value
+            f.seek(4, 1)
+    return b''
+
+
+def entry(name):
+    stat = os.stat(os.path.join(OUTPUT, name))
+    cached = known.get(name)
+    if cached and cached['mtime'] == stat.st_mtime:
+        return cached
+    prompt = embedded_prompt(os.path.join(OUTPUT, name)) if name.lower().endswith('.png') else b''
+    known[name] = {
+        'name': name,
+        'mtime': stat.st_mtime,
+        'size': stat.st_size,
+        'job': hashlib.sha1(prompt).hexdigest() if prompt else name,
+        'prompt': prompt,
+    }
+    return known[name]
+
+
+def renders():
+    jobs = {}
+    for name in os.listdir(OUTPUT):
+        if os.path.splitext(name)[1].lower() in IMAGES:
+            item = entry(name)
+            jobs.setdefault(item['job'], []).append(item)
+    return sorted(jobs.values(), key=lambda files: max(f['mtime'] for f in files), reverse=True)
+
+
+def texts(prompt):
+    try:
+        graph = json.loads(prompt)
+    except ValueError:
+        return []
+    return [
+        node['inputs']['text']
+        for node in graph.values()
+        if 'TextEncode' in node.get('class_type', '') and isinstance(node.get('inputs', {}).get('text'), str)
+    ]
+
+
+def label(name):
+    return re.sub(r'_?\d+_?\.\w+$', '', name)
+
+
+def card(files):
+    lead = max(files, key=lambda f: f['size'])
+    passes = sorted((f for f in files if f is not lead), key=lambda f: f['name'])
+    url = lambda f: '/file/' + quote(f['name'])
+    figure = lambda f, kind: (
+        f'<figure class="{kind}"><a href="{url(f)}" target="_blank"><img loading="lazy" src="{url(f)}"></a>'
+        f'<figcaption>{html.escape(label(f["name"]))}</figcaption></figure>'
+    )
+    prompts = ''.join(f'<p>{html.escape(text)}</p>' for text in texts(lead['prompt']))
+    return (
+        f'<section>{figure(lead, "lead")}<div class="passes">{"".join(figure(f, "pass") for f in passes)}</div>'
+        f'<div class="prompt">{prompts}</div></section>'
+    )
+
+
+def page(number):
+    jobs = renders()
+    shown = jobs[number * PER_PAGE:(number + 1) * PER_PAGE]
+    older = f'<a class="more" href="/?page={number + 1}">Older renders</a>' if len(jobs) > (number + 1) * PER_PAGE else ''
+    return f'''<!doctype html><html><head><meta charset="utf-8"><title>Renders</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><style>
+:root {{ color-scheme: dark; font: 13px/1.5 -apple-system, system-ui, sans-serif; background: #111; color: #ddd; }}
+body {{ margin: 0 auto; max-width: 1600px; padding: 24px; }}
+section {{ display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; padding: 24px 0; border-bottom: 1px solid #262626; }}
+.passes {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; align-content: start; }}
+.prompt {{ grid-column: 1 / -1; color: #999; }}
+.prompt p {{ margin: 0 0 8px; }}
+figure {{ margin: 0; }}
+img {{ display: block; width: 100%; height: auto; border-radius: 6px; background: #1b1b1b; }}
+.lead img {{ max-height: 78vh; object-fit: contain; }}
+figcaption {{ margin-top: 4px; color: #888; }}
+.more {{ display: block; padding: 32px; text-align: center; color: #ddd; }}
+</style></head><body>{"".join(card(files) for files in shown)}{older}</body></html>'''
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path.startswith('/file/'):
+            return self.file(os.path.basename(unquote(url.path[len('/file/'):])))
+        number = int(parse_qs(url.query).get('page', ['0'])[0])
+        self.send(200, 'text/html; charset=utf-8', page(number).encode())
+
+    def file(self, name):
+        path = os.path.join(OUTPUT, name)
+        kind = IMAGES.get(os.path.splitext(name)[1].lower())
+        if not kind or not os.path.isfile(path):
+            return self.send(404, 'text/plain', b'not found')
+        with open(path, 'rb') as f:
+            self.send(200, kind, f.read(), 'max-age=86400')
+
+    def send(self, status, kind, body, cache='no-store'):
+        self.send_response(status)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', cache)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()

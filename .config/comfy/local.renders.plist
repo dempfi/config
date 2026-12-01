@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.renders</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>/usr/bin/dns-sd -P renders _http._tcp local 80 renders.local 127.0.0.1 &gt;/dev/null &amp; exec __HOME__/ComfyUI/.venv/bin/python -u __HOME__/.config/comfy/renders.py</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/renders.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/renders.log</string>
+</dict>
+</plist>

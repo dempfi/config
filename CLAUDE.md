@@ -138,6 +138,14 @@ ComfyUI has no authentication. `idle.py` runs beside it and unloads the models a
 with nothing queued, so a service started at login holds memory only while it is in use. Re-running
 the installer updates the dependencies of ComfyUI and every custom node.
 
+ComfyUI is used as a rendering engine, not an editor, so what gets looked at is the output, and
+http://renders.local shows it: `renders.py`, run as the `local.renders` LaunchAgent, lists renders
+newest first with the final image beside every other image the same job saved (depth maps, masks)
+and the prompt under it. Output file names number each prefix separately, so they cannot pair a
+render with its passes, and ComfyUI's own history lives only in memory; the viewer groups files by
+the job description ComfyUI embeds in every PNG it saves, which holds across restarts and works
+while ComfyUI is stopped.
+
 ### Key Homebrew Dependencies
 
 Installed by setup.sh: fish, asdf (version manager), gh, direnv, Ghostty, VS Code
