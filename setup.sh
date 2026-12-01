@@ -196,6 +196,9 @@ rm -f "$SETTINGS_TRACKED"
 echo "Installing agent skills from upstream..."
 bash "$HOME/.config/agents/install-skills.sh"
 
+echo "Installing ComfyUI as a service at comfy.local..."
+bash "$HOME/.config/comfy/install.sh"
+
 echo "Making Fish default shell..."
 sudo sh -c 'echo /opt/homebrew/bin/fish >> /etc/shells'
 chsh -s /opt/homebrew/bin/fish

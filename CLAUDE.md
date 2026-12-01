@@ -122,6 +122,22 @@ The Fish prompt system in `.config/fish/functions/` uses interconnected git help
 - `git_upstream_status.fish` - Shows ahead/behind counts relative to upstream
 - `git_is_repo.fish`, `git_is_stashed.fish`, `git_is_staged.fish`, `git_is_touched.fish` - Status helpers
 
+### Local services at name.local
+
+Caddy, run by `brew services`, is the one process on port 80 and routes each `name.local` host to the
+app behind it. `.config/caddy/Caddyfile` imports every site file in `$(brew --prefix)/etc/caddy/`, so
+a fixed-port service ships its own site file and a dev server that picks its port at run time writes
+one there and runs `caddy reload`; either way the route survives Caddy restarting. Each app announces
+its name over mDNS with `dns-sd` only while it runs, so a name resolves exactly when there is
+something to reach.
+
+ComfyUI is the first such service. `.config/comfy/install.sh` checks it out to `~/ComfyUI` with a uv
+venv, keeps models, inputs and outputs in `~/ComfyUI-Shared`, and runs it as the `local.comfyui`
+LaunchAgent on `127.0.0.1:8188`, reachable at http://comfy.local from this machine only, since
+ComfyUI has no authentication. `idle.py` runs beside it and unloads the models after ten minutes
+with nothing queued, so a service started at login holds memory only while it is in use. Re-running
+the installer updates the dependencies of ComfyUI and every custom node.
+
 ### Key Homebrew Dependencies
 
 Installed by setup.sh: fish, asdf (version manager), gh, direnv, Ghostty, VS Code

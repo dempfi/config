@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.comfyui</string>
+	<key>WorkingDirectory</key>
+	<string>__HOME__/ComfyUI</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>/usr/bin/dns-sd -P comfy _http._tcp local 80 comfy.local 127.0.0.1 &gt;/dev/null &amp; .venv/bin/python -u __HOME__/.config/comfy/idle.py &amp; exec .venv/bin/python main.py --listen 127.0.0.1 --port 8188 --enable-manager --enable-assets --disable-auto-launch --extra-model-paths-config __HOME__/.config/comfy/extra_model_paths.yaml --input-directory __HOME__/ComfyUI-Shared/input --output-directory __HOME__/ComfyUI-Shared/output</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTORCH_ENABLE_MPS_FALLBACK</key>
+		<string>1</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/comfyui.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/comfyui.log</string>
+</dict>
+</plist>

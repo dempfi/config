@@ -1,0 +1,5 @@
+http://comfy.local {
+	@remote not remote_ip 127.0.0.1/8 ::1
+	abort @remote
+	reverse_proxy 127.0.0.1:8188
+}
