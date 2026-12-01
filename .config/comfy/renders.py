@@ -182,6 +182,9 @@ dialog p {{ margin: 8px 0 0; color: #bbb; font-size: 13px; line-height: 1.6; use
 .badge.idle::before {{ background: #3ecf6e; }}
 .badge.stopped::before {{ background: #e5484d; }}
 @keyframes pulse {{ to {{ opacity: 0.3; }} }}
+html::before {{ position: fixed; z-index: 2; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, transparent, #f5a524, #ffe0a3, #f5a524, transparent) 0 0 / 200% 100%; box-shadow: 0 0 24px 6px rgb(245 165 36 / 0.5); opacity: 0; transition: opacity 0.5s; animation: sweep 1.6s linear infinite; pointer-events: none; content: ''; }}
+html.rendering::before {{ opacity: 1; }}
+@keyframes sweep {{ from {{ background-position: 200% 0; }} to {{ background-position: 0 0; }} }}
 </style></head><body><div class="badge">ComfyUI</div><main>{"".join(card(files) for files in shown)}</main>{older}
 <script>
 document.addEventListener('click', event => {{
@@ -194,6 +197,7 @@ const words = {{ rendering: 'Rendering', idle: 'Idle', stopped: 'ComfyUI stopped
 const refresh = async () => {{
   const {{ state, waiting }} = await fetch('/status').then(answer => answer.json(), () => ({{ state: 'stopped', waiting: 0 }}))
   badge.className = `badge ${{state}}`
+  document.documentElement.classList.toggle('rendering', state === 'rendering')
   badge.textContent = words[state] + (waiting ? ` · ${{waiting}} queued` : '')
 }}
 refresh()
