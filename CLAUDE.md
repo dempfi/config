@@ -144,7 +144,9 @@ newest first with the final image beside every other image the same job saved (d
 and the prompt under it. Output file names number each prefix separately, so they cannot pair a
 render with its passes, and ComfyUI's own history lives only in memory; the viewer groups files by
 the job description ComfyUI embeds in every PNG it saves, which holds across restarts and works
-while ComfyUI is stopped.
+while ComfyUI is stopped. ComfyUI keeps how long each job ran only in that in-memory history, so the
+viewer copies each output's render time into `~/ComfyUI-Shared/timings.json` as jobs finish and
+shows it beside the render.
 
 ### Key Homebrew Dependencies
 

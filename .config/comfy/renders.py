@@ -4,18 +4,59 @@ import json
 import os
 import re
 import struct
+import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 OUTPUT = os.path.expanduser('~/ComfyUI-Shared/output')
+TIMINGS = os.path.expanduser('~/ComfyUI-Shared/timings.json')
 PORT = 8190
 COMFY = 'http://127.0.0.1:8188'
 PER_PAGE = 60
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}
 
 known = {}
+
+
+def saved_timings():
+    try:
+        with open(TIMINGS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+timings = saved_timings()
+
+
+def durations(job):
+    stamps = {kind: data['timestamp'] for kind, data in job.get('status', {}).get('messages', []) if 'timestamp' in data}
+    if 'execution_start' not in stamps or 'execution_success' not in stamps:
+        return []
+    seconds = round((stamps['execution_success'] - stamps['execution_start']) / 1000, 1)
+    return [
+        (image['filename'], seconds)
+        for output in job.get('outputs', {}).values()
+        for image in output.get('images', [])
+        if image.get('type') == 'output'
+    ]
+
+
+def record_timings():
+    while True:
+        try:
+            history = json.load(urllib.request.urlopen(COMFY + '/history?max_items=200', timeout=5))
+        except OSError:
+            history = {}
+        found = dict(pair for job in history.values() for pair in durations(job))
+        if found.keys() - timings.keys():
+            timings.update(found)
+            with open(TIMINGS + '.tmp', 'w') as f:
+                json.dump(timings, f)
+            os.replace(TIMINGS + '.tmp', TIMINGS)
+        time.sleep(10)
 
 
 def embedded_prompt(path):
@@ -94,7 +135,8 @@ def card(files):
     full = lambda f, kind: (
         f'<figure class="{kind}"><a href="{url(f)}" target="_blank"><img loading="lazy" src="{url(f)}"></a>{caption(f)}</figure>'
     )
-    finished = time.strftime('%b %d %H:%M', time.localtime(lead['mtime']))
+    took = f' · {timings[lead["name"]]}s' if lead['name'] in timings else ''
+    finished = time.strftime('%b %d %H:%M', time.localtime(lead['mtime'])) + took
     prompts = ''.join(f'<p>{html.escape(text)}</p>' for text in texts(lead['prompt']))
     return (
         f'<section>{thumb(lead, "lead")}<div class="passes">{"".join(thumb(f, "pass") for f in passes)}</div>'
@@ -189,4 +231,5 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+threading.Thread(target=record_timings, daemon=True).start()
 ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
