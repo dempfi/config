@@ -34,6 +34,7 @@ brew install --cask sketch
 brew install --cask zoom
 brew install --cask transmission
 brew install --cask visual-studio-code
+brew install --cask tailscale-app
 
 # Mac App Store Apps
 echo "Installing Mac App Store Apps..."

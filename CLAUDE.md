@@ -148,6 +148,27 @@ while ComfyUI is stopped. ComfyUI keeps how long each job ran only in that in-me
 viewer copies each output's render time into `~/ComfyUI-Shared/timings.json` as jobs finish and
 shows it beside the render.
 
+### Home server
+
+`homebox` is a headless Ubuntu Server box that is always on, for work that must outlive the laptop:
+self-hosted GitHub Actions jobs and agent sessions left running in tmux. It is reached only over
+Tailscale (setup.sh installs the Mac app), so `ssh homebox` works from anywhere and nothing is
+exposed to the internet.
+
+`.config/homebox/install.sh` runs on the server and is safe to re-run: it upgrades the system and
+installs Docker, tmux, git-lfs, build tools, Tailscale, uv, Rust with the `wasm32` target, and
+Claude Code. The first run prints a Tailscale login link; key expiry has to be turned off for the
+machine in the Tailscale admin console, or it drops off the tailnet after 180 days with no one at
+a keyboard to sign it back in. Run it from the Mac with `ssh homebox 'bash -s' < .config/homebox/install.sh`.
+
+`.config/homebox/runner.sh <owner/repo>` runs on the Mac and registers a GitHub Actions runner for
+that repo on the server, as a systemd service labelled with the server's hostname. A personal
+account cannot share one runner across repos, so each repo gets its own runner under
+`~/runners/<repo>`. Only private repos get one: on a public repo a pull request from a fork could
+run code inside the home network. Each runner is pinned to half the CPU threads, one per physical
+core, because test runners that size their worker pool by CPU count put every worker in one
+process and exhaust the server's memory at full thread count.
+
 ### Key Homebrew Dependencies
 
 Installed by setup.sh: fish, asdf (version manager), gh, direnv, Ghostty, VS Code
