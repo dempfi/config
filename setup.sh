@@ -166,6 +166,8 @@ defaults write NSGlobalDomain NSAutomaticQuoteSubstitutionEnabled -bool false
 # Do not close windows when closing an app
 defaults write -g NSQuitAlwaysKeepsWindows -bool true
 
+sudo pmset -a powermode 2
+
 echo "Planting Configuration Files..."
 git clone git@github.com:dempfi/config.git $HOME/temp
 cp -r "$HOME/temp/.config" "$HOME"
@@ -208,6 +210,11 @@ bash "$HOME/.config/agents/install-skills.sh"
 
 echo "Installing ComfyUI as a service at comfy.local..."
 bash "$HOME/.config/comfy/install.sh"
+
+echo "Installing the local model server on 127.0.0.1:8000..."
+bash "$HOME/.config/llm/install.sh"
+mkdir -p "$HOME/.pi/agent"
+cp "$HOME/temp/.pi/agent/models.json" "$HOME/temp/.pi/agent/settings.json" "$HOME/.pi/agent/"
 
 echo "Making Fish default shell..."
 sudo sh -c 'echo /opt/homebrew/bin/fish >> /etc/shells'

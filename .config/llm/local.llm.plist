@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.llm</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__HOME__/.local/bin/rapid-mlx</string>
+		<string>--no-telemetry</string>
+		<string>--disable-version-check</string>
+		<string>--no-banner</string>
+		<string>serve</string>
+		<string>__HOME__/Models/Qwen3.6-35B-A3B-MLX-8bit</string>
+		<string>--served-model-name</string>
+		<string>qwen3.6-35b-a3b</string>
+		<string>--host</string>
+		<string>127.0.0.1</string>
+		<string>--port</string>
+		<string>8000</string>
+		<string>--disable-model-downloads</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>RAPID_MLX_TELEMETRY</key>
+		<string>0</string>
+		<key>RAPID_MLX_DISABLE_VERSION_CHECK</key>
+		<string>1</string>
+		<key>HF_HUB_OFFLINE</key>
+		<string>1</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/llm.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/llm.log</string>
+</dict>
+</plist>
