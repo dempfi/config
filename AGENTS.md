@@ -1,0 +1,164 @@
+# AGENTS.md
+
+This file provides guidance to Codex (claude.ai/code) when working with code in this repository.
+
+## Repository Purpose
+
+This is a macOS dotfiles repository that bootstraps a complete development environment. It configures Fish shell, Git, custom fonts (Iosevka), and terminal/IDE themes (Ayu).
+
+## Setup
+
+Run the bootstrap script (requires Full Disk Access for Terminal):
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/dempfi/config/main/setup.sh)"
+```
+
+Or run locally:
+
+```bash
+./setup.sh
+```
+
+## Architecture
+
+### Configuration Structure
+
+- `.config/` - XDG-style configs symlinked to `~/.config/`
+- `.Codex/` - Codex agent layer: settings, hooks, and rules (see below), plus the Ayu
+  Light, Mirage and Dark themes in `.Codex/themes/`, matching the Ghostty palette
+- `.codex/` - Codex instruction files, copied to `~/.codex/`
+- `font/` - Custom Iosevka TTF fonts (copied to `~/Library/Fonts/`)
+- `.config/ghostty/config` - Ghostty settings; the Ayu themes it names ship with Ghostty. Xcode themes are installed from [ayu-theme/ayu-xcode](https://github.com/ayu-theme/ayu-xcode)
+- `setup.sh` - Main bootstrap script that installs Homebrew packages, copies configs, and sets macOS preferences
+
+### AI Agent Layer
+
+Shared engineering instructions live in `.config/agents/engineering.md`; both `.Codex/AGENTS.md`
+and `.codex/AGENTS.md` are thin files that include it, so Codex and Codex work from one
+source of truth.
+
+Third-party skills are **declared, not vendored**. `.config/agents/skills.tsv` maps each skill to
+the upstream repo and path it comes from, and `install-skills.sh` shallow-clones each repo once
+and copies the listed paths into place. A skill whose upstream path has moved is reported and
+skipped rather than silently missing, so a rename upstream surfaces as a line to fix in the
+manifest. Two destinations:
+
+- `shared` → `~/.agents/skills/`, the tool-agnostic location. Codex does not read it
+  directly, so anything living there is symlinked into `~/.Codex/skills/`.
+- `Codex` → `~/.Codex/skills/`, Codex only.
+
+Skills written here rather than pulled from upstream live in `.config/agents/skills/`, beside the
+instructions they encode. They install to the shared location and are symlinked into Codex,
+so a rule stated once in `engineering.md` and a skill that applies it stay in the same directory
+and reach every tool.
+
+Skills installed by an enabled plugin are not listed here — the plugin already carries them, and
+listing them again would install a second copy that shadows the plugin's.
+
+`.Codex/` splits into three kinds of artifact:
+
+- `.Codex/settings.json` - the shareable half of Codex settings: hooks, permissions,
+  plugins, model and UI preferences. It is **merged** into `~/.Codex/settings.json` rather than
+  copied, so machine-local keys (API keys under `.env`, per-project auto-mode entries) survive a
+  re-bootstrap. Tracked keys win on conflict; arrays are replaced wholesale. `__HOME__` is
+  substituted at install time — keep absolute paths out of the tracked file.
+- `.Codex/rules/` - prose rules Codex loads into every session. They state a constraint
+  and the reason it must hold; they are advisory, and the hooks below are what enforce them.
+- `.Codex/hooks/` - Node scripts wired to `PreToolUse`/`PostToolUse`/`SessionStart`. A hook exits
+  0 to allow and prints a block message to deny, so it is the only layer that can actually stop a
+  tool call. Two families:
+  - **LSP-first** (`lsp-*.js`, `bash-grep-block.js`) - refuse symbol lookups done by text search,
+    naming the LSP call to use instead. `lib/detect-lsp-provider.js` resolves which provider is
+    live (Serena, cclsp, native LSP) so the suggestion is callable rather than generic. Read gates
+    escalate with a per-project counter in `~/.Codex/state/`, reset each session.
+  - **Guardrails** (`no-*.cjs`, `no-comments-guard.js`) - block comment authoring, source edits
+    smuggled through Bash, `git add -A`, session links and AI attribution in commits and PRs, and
+    every write path into Slack. `no-comments-guard.md` documents the language table and the
+    `.Codex/allow-comments` escape hatch; `no-comments-guard.test.sh` is its test suite.
+
+A hook that crashes fails open, so each one coerces its inputs and exits 0 on anything it cannot
+parse. Changing that means the guard silently stops guarding.
+
+- `.Codex/mods/` - Codex mods, loaded into every session through `CLAUDE_CODE_PLUGIN_DIRS`
+  in the tracked settings. They make the terminal do what the desktop app would otherwise be
+  needed for, and they depend on Ghostty:
+  - **inline-images** draws every image an answer names (an absolute path or a `file://` link) and
+    every image a Read call opens, inline under the message, through Ghostty's image protocol.
+  - **inline-files** previews the text files an answer names inline in the transcript, each with
+    controls to expand it or open it in VS Code.
+  - **ghostty** gives Codex tools to list Ghostty panes, each matched to the Codex session
+    running in it, read a pane's screen or scrollback, type and press keys in it, open splits,
+    tabs and windows, focus and close panes. Typing is refused in the pane Codex runs in and in
+    the pane in front of the user, so it never writes into a prompt someone is typing in.
+    Reading a pane passes through the clipboard and puts its contents back. Typing into a pane
+    that shows a permission dialog is refused unless the user approved that prompt, so no session
+    approves another's permissions on its own. A read can return only what changed since the last
+    one, and a wait blocks on a pane's text or a session going idle, so watching costs no polling
+    turns. Tabs are renamed and marked with a colored circle, so a project's tabs group by color.
+  - **board** is a pane the user and one session share: the session's plan ticked off live, the
+    questions it parks for the user instead of stopping, and the settled state of the work. An
+    answer given on the board reaches the session as a message, and a parked question notifies
+    the user. Its chart tool paints line, scatter, bar and horizontal bar charts with AppKit,
+    labels inside, inline in the transcript or pinned to the board.
+  - **project** turns a session into a project lead with `/project <name>`. The lead interviews
+    the user until the problem is agreed, then runs real Codex sessions in Ghostty tabs as its
+    workers, each in its own git worktree when it changes code. It talks to them by message,
+    wakes when one stops, and unblocks it within the user's intent; the user's calls go to the
+    lead's board. A worker's permission dialog reaches that board on its own, through the
+    worker's Notification hook, and the user's answer is pressed in the worker. The lead's strip
+    is the project's color and title; a worker's is a hazard tape marked automated.
+
+  `Codex plugin test .Codex/mods/<mod>` runs a mod's tests.
+
+### Fish Shell Functions
+
+The Fish prompt system in `.config/fish/functions/` uses interconnected git helper functions:
+
+- `fish_prompt.fish` - Main prompt; calls `git_branch_name` and `git_is_dirty`
+- `fish_right_prompt.fish` - Right prompt showing command duration and git upstream status via `git_upstream_status`
+- `git_branch_name.fish` - Returns current branch name
+- `git_is_dirty.fish` - Returns `*` if working tree has changes
+- `git_upstream_status.fish` - Shows ahead/behind counts relative to upstream
+- `git_is_repo.fish`, `git_is_stashed.fish`, `git_is_staged.fish`, `git_is_touched.fish` - Status helpers
+
+### Local services at name.local
+
+Caddy, run by `brew services`, is the one process on port 80 and routes each `name.local` host to the
+app behind it. `.config/caddy/Caddyfile` imports every site file in `$(brew --prefix)/etc/caddy/`, so
+a fixed-port service ships its own site file and a dev server that picks its port at run time writes
+one there and runs `caddy reload`; either way the route survives Caddy restarting. Each app announces
+its name over mDNS with `dns-sd` only while it runs, so a name resolves exactly when there is
+something to reach.
+
+ComfyUI is the first such service. `.config/comfy/install.sh` checks it out to `~/ComfyUI` with a uv
+venv, keeps models, inputs and outputs in `~/ComfyUI-Shared`, and runs it as the `local.comfyui`
+LaunchAgent on `127.0.0.1:8188`, reachable at http://comfy.local from this machine only, since
+ComfyUI has no authentication. `idle.py` runs beside it and unloads the models after ten minutes
+with nothing queued, so a service started at login holds memory only while it is in use. Re-running
+the installer updates the dependencies of ComfyUI and every custom node.
+
+### Home server
+
+`homebox` is a headless Ubuntu Server box that is always on, for work that must outlive the laptop:
+self-hosted GitHub Actions jobs and agent sessions left running in tmux. It is reached only over
+Tailscale (setup.sh installs the Mac app), so `ssh homebox` works from anywhere and nothing is
+exposed to the internet.
+
+`.config/homebox/install.sh` runs on the server and is safe to re-run: it upgrades the system and
+installs Docker, tmux, git-lfs, build tools, Tailscale, uv, Rust with the `wasm32` target, and
+Claude Code. The first run prints a Tailscale login link; key expiry has to be turned off for the
+machine in the Tailscale admin console, or it drops off the tailnet after 180 days with no one at
+a keyboard to sign it back in. Run it from the Mac with `ssh homebox 'bash -s' < .config/homebox/install.sh`.
+
+`.config/homebox/runner.sh <owner/repo>` runs on the Mac and registers a GitHub Actions runner for
+that repo on the server, as a systemd service labelled with the server's hostname. A personal
+account cannot share one runner across repos, so each repo gets its own runner under
+`~/runners/<repo>`. Only private repos get one: on a public repo a pull request from a fork could
+run code inside the home network. Each runner is pinned to half the CPU threads, one per physical
+core, because test runners that size their worker pool by CPU count put every worker in one
+process and exhaust the server's memory at full thread count.
+
+### Key Homebrew Dependencies
+
+Installed by setup.sh: fish, asdf (version manager), gh, direnv, Ghostty, VS Code
