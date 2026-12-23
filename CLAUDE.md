@@ -26,7 +26,7 @@ Or run locally:
 
 - `.config/` - XDG-style configs symlinked to `~/.config/`
 - `.claude/` - Claude Code agent layer: settings, hooks, and rules (see below), plus the Ayu
-  Light, Mirage and Dark themes in `.claude/themes/`, matching the Ghostty palette
+  Light, Mirage and Dark themes in `.claude/themes/`, matching the Rex palette
 - `.codex/` - Codex instruction files, copied to `~/.codex/`
 - `font/` - Custom Iosevka TTF fonts (copied to `~/Library/Fonts/`)
 - `.config/rex/` - [Rex](https://www.superlogical.com/rex), the terminal of choice. `init.lua` holds
@@ -34,9 +34,9 @@ Or run locally:
   in its Settings window: Iosevka, the cursor, the layout, and the Ayu themes, Light by day and
   Mirage by night. `setup.sh` imports it into the `com.superlogical.rex` preferences, so a setting
   changed in the app reaches this repo only when it is exported here again. Keep session, server
-  and window state out of that file
-- `.config/ghostty/config` - Ghostty settings, for the Claude Code mods that depend on Ghostty; the Ayu themes it names ship with Ghostty. Xcode themes are installed from [ayu-theme/ayu-xcode](https://github.com/ayu-theme/ayu-xcode)
-- `setup.sh` - Main bootstrap script that installs Homebrew packages, copies configs, and sets macOS preferences
+  and window state out of that file. Work is laid out as one session per project, one tab per task
+  and splits for that task's helpers; `.config/agents/engineering.md` tells Claude Code and Codex to keep to it
+- `setup.sh` - Main bootstrap script that installs Homebrew packages, copies configs, and sets macOS preferences. It installs the Ayu Xcode themes from [ayu-theme/ayu-xcode](https://github.com/ayu-theme/ayu-xcode)
 
 ### AI Agent Layer
 
@@ -88,27 +88,31 @@ parse. Changing that means the guard silently stops guarding.
 
 - `.claude/mods/` - Claude Code mods, loaded into every session through `CLAUDE_CODE_PLUGIN_DIRS`
   in the tracked settings. They make the terminal do what the desktop app would otherwise be
-  needed for, and they depend on Ghostty:
+  needed for, and they depend on Rex:
   - **inline-images** draws every image an answer names (an absolute path or a `file://` link) and
-    every image a Read call opens, inline under the message, through Ghostty's image protocol.
+    every image a Read call opens, inline under the message, through the terminal's image protocol.
   - **inline-files** previews the text files an answer names inline in the transcript, each with
     controls to expand it or open it in VS Code.
-  - **ghostty** gives Claude tools to list Ghostty panes, each matched to the Claude session
-    running in it, read a pane's screen or scrollback, type and press keys in it, open splits,
-    tabs and windows, focus and close panes. Typing is refused in the pane Claude runs in and in
-    the pane in front of the user, so it never writes into a prompt someone is typing in.
-    Reading a pane passes through the clipboard and puts its contents back. Typing into a pane
-    that shows a permission dialog is refused unless the user approved that prompt, so no session
-    approves another's permissions on its own. A read can return only what changed since the last
-    one, and a wait blocks on a pane's text or a session going idle, so watching costs no polling
-    turns. Tabs are renamed and marked with a colored circle, so a project's tabs group by color.
+  - **rex** gives Claude tools to list Rex panes, each matched to the Claude session running in it,
+    read a pane's screen or scrollback, type and press keys in it, open splits, tabs and Rex
+    sessions, focus and close panes. It works through the `rex` command, so Rex's Remote Control
+    setting is needed only for switching the app to another Rex session. Typing is refused in the
+    pane Claude runs in and in the pane in front of the user, so it never writes into a prompt
+    someone is typing in. Rex does not say which of its sessions is on screen, so the focused pane
+    of every session the app holds counts as in front. Typing into a pane that shows a permission
+    dialog is refused unless the user approved that prompt, so no session approves another's
+    permissions on its own. A read can return only what changed since the last one, and a wait
+    blocks on a pane's text or a session going idle, so watching costs no polling turns. Tabs are
+    renamed and marked with a colored circle, so a project's tabs group by color. A session that
+    needs the user raises a macOS notification through `terminal-notifier`, and clicking it focuses
+    the pane.
   - **board** is a pane the user and one session share: the session's plan ticked off live, the
     questions it parks for the user instead of stopping, and the settled state of the work. An
     answer given on the board reaches the session as a message, and a parked question notifies
     the user. Its chart tool paints line, scatter, bar and horizontal bar charts with AppKit,
     labels inside, inline in the transcript or pinned to the board.
   - **project** turns a session into a project lead with `/project <name>`. The lead interviews
-    the user until the problem is agreed, then runs real Claude sessions in Ghostty tabs as its
+    the user until the problem is agreed, then runs real Claude sessions in Rex tabs as its
     workers, each in its own git worktree when it changes code. It talks to them by message,
     wakes when one stops, and unblocks it within the user's intent; the user's calls go to the
     lead's board. A worker's permission dialog reaches that board on its own, through the
@@ -177,5 +181,5 @@ process and exhaust the server's memory at full thread count.
 
 ### Key Homebrew Dependencies
 
-Installed by setup.sh: fish, asdf (version manager), gh, direnv, Ghostty, VS Code. Rex has
+Installed by setup.sh: fish, asdf (version manager), gh, direnv, VS Code. Rex has
 no Homebrew cask, so setup.sh installs it from its own disk image

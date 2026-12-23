@@ -8,6 +8,8 @@
 	<true/>
 	<key>Workspace.activityGrouping</key>
 	<string>priority</string>
+	<key>Workspace.appearance</key>
+	<string>system</string>
 	<key>Workspace.customThemes</key>
 	<data>
 	W3siYXBwZWFyYW5jZSI6ImxpZ2h0IiwiY3JlYXRlZEF0Ijo4MTk3MjUxMTUuNzM1NzE1
@@ -1597,16 +1599,22 @@
 	<string>blendTheme</string>
 	<key>Workspace.lightThemeID</key>
 	<string>custom-7C92556C-66EC-4764-9CA7-DC4ED88D8D92</string>
+	<key>Workspace.paneDensity</key>
+	<string>comfortable</string>
 	<key>Workspace.sidebarPosition</key>
-	<string>right</string>
+	<string>left</string>
 	<key>Workspace.smoothResizeEnabled</key>
 	<true/>
 	<key>Workspace.tabBarEdge</key>
 	<string>top</string>
+	<key>Workspace.tabIconCount</key>
+	<integer>3</integer>
 	<key>Workspace.tabIconTintMode</key>
 	<string>off</string>
 	<key>Workspace.tabStyle</key>
 	<string>horizontal</string>
+	<key>Workspace.tabsFillAvailableSpace</key>
+	<false/>
 	<key>Workspace.terminalCellHeightPercent</key>
 	<real>15.0</real>
 	<key>Workspace.terminalCursorStyle</key>

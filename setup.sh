@@ -29,7 +29,6 @@ brew install agent-browser
 
 ## Casks
 echo "Installing Brew Casks..."
-brew install --cask ghostty
 brew install --cask sketch
 brew install --cask zoom
 brew install --cask transmission

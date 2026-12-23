@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import {
   type Pane,
+  type PlacedPane,
   type RawPane,
   type SessionRecord,
   describePane,
@@ -14,14 +15,29 @@ import {
   clean,
   isTabColor,
   matcher,
+  needsTheUser,
+  notification,
   tabTitle,
   tail,
   unseen,
 } from './panes.ts'
+import {
+  type Anchor,
+  type Client,
+  PLACES,
+  type View,
+  appSessions,
+  chord,
+  isPlace,
+  openCommand,
+  placedPanes,
+  screenRows,
+} from './rex.ts'
 
-const PREFIX = 'mcp__ghostty__'
+const PREFIX = 'mcp__rex__'
 const TOOL = (name: string) => `${PREFIX}${name}`
 const READ_ONLY = new Set([TOOL('panes'), TOOL('read'), TOOL('wait')])
+const REX_APP = 'com.superlogical.rex'
 const IDLE_POLL = '3'
 const TEXT_POLL = '5'
 const WAIT_DEFAULT = 120
@@ -29,8 +45,6 @@ const WAIT_MAX = 600
 const DIALOG_MARK = '[permission dialog on screen]'
 
 const lastRead = new Map<string, string>()
-const SPLITS = ['right', 'down', 'left', 'up'] as const
-const PLACES = ['tab', 'window', ...SPLITS] as const
 
 const PANE = { type: 'string', description: 'tty (ttys002), Claude session name, or pane id' }
 
@@ -38,7 +52,7 @@ const TOOLS = [
   {
     name: 'panes',
     description:
-      'Ghostty panes, one per line: tty, what runs there (Claude session and status, or the program), w<window>t<tab> (* in front), title, and the cwd when it differs from yours.',
+      'Rex panes, one per line: tty, what runs there (Claude session and status, or the program), <Rex session>:<tab> (* in front), title, and the cwd when it differs from yours.',
     inputSchema: { type: 'object', properties: {} },
     isDeferred: false,
   },
@@ -104,7 +118,8 @@ const TOOLS = [
   },
   {
     name: 'open',
-    description: "Opens a split, tab or window the user can watch, optionally running a command in its shell; focus stays with the user unless takeFocus. Returns the new pane's id.",
+    description:
+      "Opens a tab in your Rex session, a split, or a new Rex session the user can watch, optionally running a command in its shell; focus stays with the user unless takeFocus. Returns the new pane's id.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -112,7 +127,7 @@ const TOOLS = [
         cwd: { type: 'string' },
         command: { type: 'string' },
         title: { type: 'string' },
-        next: { ...PANE, description: 'pane to split; the front one by default' },
+        next: { ...PANE, description: 'pane to split, or whose Rex session gets the tab; yours by default' },
         takeFocus: { type: 'boolean' },
       },
       required: ['where'],
@@ -147,18 +162,50 @@ function reply(text: string, isError = false) {
   return isError ? { deny: text } : { result: text }
 }
 
-async function helper($: EngineInterface, request: Record<string, unknown>) {
-  const run = await $.process.run([
-    'osascript',
-    '-l',
-    'JavaScript',
-    `${$.plugin.root}/hooks/ghostty.js`,
-    JSON.stringify(request),
+function text(value: unknown) {
+  return typeof value === 'string' && value ? value : undefined
+}
+
+async function rex($: EngineInterface, args: string[]) {
+  const run = await $.process.run(['rex', '--autostart=false', ...args])
+  if (run.exitCode !== 0) throw new Error(run.stderr.trim() || `rex ${args[0]} failed`)
+  return run.stdout
+}
+
+async function rexJson<T>($: EngineInterface, args: string[]) {
+  return JSON.parse(await rex($, args)) as T
+}
+
+function blockCall<T>($: EngineInterface, at: Anchor, method: string) {
+  return rexJson<T>($, ['block', 'call', '-s', at.session, '-b', at.block, method])
+}
+
+const anchorOf = (pane: PlacedPane): Anchor => ({ session: pane.rexSession, block: pane.id })
+
+async function isRexFrontmost($: EngineInterface) {
+  const front = await $.process.run(['lsappinfo', 'front'])
+  const info = await $.process.run(['lsappinfo', 'info', '-only', 'bundleid', front.stdout.trim()])
+  return info.stdout.includes(`"${REX_APP}"`)
+}
+
+async function running($: EngineInterface, placed: PlacedPane): Promise<RawPane> {
+  const [{ foreground }, { title }] = await Promise.all([
+    blockCall<{ foreground?: { pid: number; cwd?: string } | null }>($, anchorOf(placed), 'process'),
+    blockCall<{ title?: string }>($, anchorOf(placed), 'title'),
   ])
-  if (run.exitCode !== 0) throw new Error(run.stderr.trim() || 'osascript failed')
-  const answer = JSON.parse(run.stdout) as { ok: boolean; value?: unknown; error?: string }
-  if (!answer.ok) throw new Error(answer.error ?? 'Ghostty refused')
-  return answer.value
+  return { ...placed, title: title ?? '', cwd: foreground?.cwd ?? '', foregroundPid: foreground?.pid }
+}
+
+async function listed($: EngineInterface) {
+  const [{ sessions }, { clients }] = await Promise.all([
+    rexJson<{ sessions: { session_id: string }[] }>($, ['ls', '--json']),
+    rexJson<{ clients: Client[] }>($, ['client', 'ls', '--json']),
+  ])
+  const views = await Promise.all(
+    sessions.map(session => rexJson<View>($, ['session', 'inspect', session.session_id, '--json'])),
+  )
+  const shown = appSessions(clients)
+  return Promise.all(views.flatMap(view => placedPanes(view, shown)).map(placed => running($, placed)))
 }
 
 async function sessionRecords($: EngineInterface) {
@@ -180,22 +227,68 @@ async function sessionRecords($: EngineInterface) {
   return records.filter((record): record is SessionRecord => record !== null && typeof record.pid === 'number')
 }
 
-async function screenOf($: EngineInterface, pane: Pane, scope: 'screen' | 'scrollback') {
-  const { text } = (await helper($, { op: 'read', pane: pane.id, scope })) as { text: string }
-  return clean(text)
-}
-
 async function panes($: EngineInterface) {
-  const [listed, sessions, ps, thisSession] = await Promise.all([
-    helper($, { op: 'list' }) as Promise<{ frontmost: boolean; panes: RawPane[] }>,
+  const [raw, frontmost, sessions, ps, thisSession] = await Promise.all([
+    listed($),
+    isRexFrontmost($),
     sessionRecords($),
     $.process.run(['ps', '-A', '-o', 'pid=,tty=,command=']),
     $.session.id(),
   ])
-  return {
-    frontmost: listed.frontmost,
-    panes: joinPanes(listed.panes, sessions, parsePs(ps.stdout), String(thisSession)),
+  return { frontmost, panes: joinPanes(raw, sessions, parsePs(ps.stdout), String(thisSession)) }
+}
+
+async function screenOf($: EngineInterface, pane: Pane, scope: 'screen' | 'scrollback') {
+  const at = anchorOf(pane)
+  const [capture, { rows }] = await Promise.all([
+    rex($, ['capture', '-s', at.session, '-b', at.block]),
+    blockCall<{ rows: number }>($, at, 'size'),
+  ])
+  return clean(scope === 'screen' ? screenRows(capture, rows) : capture)
+}
+
+async function press($: EngineInterface, at: Anchor, key: string) {
+  await rex($, ['send-key', '-s', at.session, '-b', at.block, key])
+}
+
+async function paste($: EngineInterface, at: Anchor, pasted: string) {
+  const event = { block_id: at.block, event: { type: 'paste', payload: { text: pasted } } }
+  await rex($, ['api', 'call', '-s', at.session, 'block.event', JSON.stringify(event)])
+}
+
+async function ownAnchor($: EngineInterface): Promise<Anchor> {
+  const block = await $.env.get('REX_BLOCK')
+  if (!block) throw new Error('this session runs outside Rex; pass next to name a Rex pane')
+  return { session: block, block }
+}
+
+async function open($: EngineInterface, args: Record<string, unknown>) {
+  const where = args.where
+  if (!isPlace(where)) return reply(`where must be one of ${PLACES.join(', ')}`, true)
+  const next = text(args.next)
+  const anchor = next ? anchorOf(findPane((await panes($)).panes, next)) : await ownAnchor($)
+  const created = await rexJson<{ session_id?: string; block_ids?: string[]; initial_windows?: { block_ids: string[] }[] }>(
+    $,
+    openCommand({ where, anchor, cwd: text(args.cwd), title: text(args.title), takesFocus: args.takeFocus === true }),
+  )
+  const block = (created.block_ids ?? created.initial_windows?.[0]?.block_ids)?.[0]
+  if (!block) throw new Error('Rex opened no pane')
+  const at = { session: created.session_id ?? anchor.session, block }
+  const command = text(args.command)
+  if (command) {
+    await paste($, at, command)
+    await press($, at, 'enter')
   }
+  return reply(`Opened ${where} pane ${block}.`)
+}
+
+async function focus($: EngineInterface, pane: Pane) {
+  await rex($, ['focus', '-s', pane.rexSession, pane.id])
+  await $.process.run(['open', '-b', REX_APP])
+  const switched = await $.process.run(['rex', '--autostart=false', 'do', 'session.select', `session_id=${pane.rexSession}`])
+  return switched.exitCode === 0
+    ? `Focused ${pane.id}.`
+    : `Focused ${pane.id} within the Rex session "${pane.rexSessionLabel}". The app stays on the session it shows: ${switched.stderr.trim()}`
 }
 
 function refuseInput(pane: Pane, frontmost: boolean, evenIfFocused: unknown) {
@@ -209,26 +302,11 @@ async function serve($: EngineInterface, name: string, args: Record<string, unkn
   if (name === 'panes') {
     const { frontmost, panes: all } = await panes($)
     const cwd = await $.session.cwd()
-    const header = frontmost ? '' : 'Ghostty is in the background.\n'
+    const header = frontmost ? '' : 'Rex is in the background.\n'
     return reply(header + all.map(pane => describePane(pane, cwd)).join('\n'))
   }
 
-  if (name === 'open') {
-    const where = String(args.where)
-    if (!(PLACES as readonly string[]).includes(where)) return reply(`where must be one of ${PLACES.join(', ')}`, true)
-    let next: string | undefined
-    if (typeof args.next === 'string') next = findPane((await panes($)).panes, args.next).id
-    const opened = (await helper($, {
-      op: 'open',
-      where,
-      cwd: args.cwd,
-      command: args.command,
-      title: args.title,
-      next,
-      keepFocus: args.takeFocus !== true,
-    })) as { id: string }
-    return reply(`Opened ${where} pane ${opened.id}.`)
-  }
+  if (name === 'open') return open($, args)
 
   const { frontmost, panes: all } = await panes($)
   const pane = findPane(all, String(args.pane ?? ''))
@@ -253,10 +331,11 @@ async function serve($: EngineInterface, name: string, args: Record<string, unkn
     const seconds = Math.min(WAIT_MAX, typeof args.timeout === 'number' && args.timeout > 0 ? args.timeout : WAIT_DEFAULT)
     const deadline = Date.now() + seconds * 1000
     if (args.idle === true) {
-      if (!pane.session) return reply('No Claude session runs in that pane.', true)
+      const session = pane.session
+      if (!session) return reply('No Claude session runs in that pane.', true)
       while (Date.now() < deadline) {
-        const now = findPane((await panes($)).panes, pane.id)
-        if (now.session?.status !== 'busy') return reply(`${headline(now)}: stopped working`)
+        const now = (await sessionRecords($)).find(record => record.sessionId === session.id)
+        if (now?.status !== 'busy') return reply(`${session.name ?? session.id} (${now?.status ?? 'ended'}): stopped working`)
         await $.process.run(['sleep', IDLE_POLL])
       }
       return reply(`${headline(pane)}: still working after ${seconds}s`)
@@ -275,36 +354,34 @@ async function serve($: EngineInterface, name: string, args: Record<string, unkn
   if (name === 'type' || name === 'key') {
     const refusal = refuseInput(pane, frontmost, args.evenIfFocused)
     if (refusal) return reply(refusal, true)
-    if (args.userApproved !== true) {
-      const { text } = (await helper($, { op: 'read', pane: pane.id, scope: 'screen' })) as { text: string }
-      if (showsPermissionDialog(tail(text, 40).text))
-        return reply(
-          'That pane shows a permission dialog, which is the user\'s to answer. Ask them on your board; pass userApproved only once they approved this exact prompt.',
-          true,
-        )
-    }
+    if (args.userApproved !== true && showsPermissionDialog(tail(await screenOf($, pane, 'screen'), 40).text))
+      return reply(
+        'That pane shows a permission dialog, which is the user\'s to answer. Ask them on your board; pass userApproved only once they approved this exact prompt.',
+        true,
+      )
+    const at = anchorOf(pane)
     if (name === 'type') {
-      await helper($, { op: 'type', pane: pane.id, text: String(args.text ?? ''), enter: args.enter === true })
+      const typed = text(args.text)
+      if (typed) await paste($, at, typed)
+      if (args.enter === true) await press($, at, 'enter')
       return reply(`Typed into ${pane.id}${args.enter === true ? ' and pressed Enter' : ''}.`)
     }
-    await helper($, { op: 'key', pane: pane.id, key: String(args.key), modifiers: args.modifiers })
-    return reply(`Pressed ${args.modifiers ? `${args.modifiers}+` : ''}${args.key} in ${pane.id}.`)
+    const pressed = chord(String(args.key), text(args.modifiers))
+    await press($, at, pressed)
+    return reply(`Pressed ${pressed} in ${pane.id}.`)
   }
 
   if (name === 'tab') {
-    const title = tabTitle(typeof args.title === 'string' ? args.title : undefined, isTabColor(args.color) ? args.color : undefined)
-    await helper($, { op: 'tab', pane: pane.id, title })
+    const title = tabTitle(text(args.title), isTabColor(args.color) ? args.color : undefined)
+    await rex($, ['window', 'rename', '-s', pane.rexSession, pane.window, title])
     return reply(title ? `Tab: ${title}` : 'Tab title cleared.')
   }
 
-  if (name === 'focus') {
-    await helper($, { op: 'focus', pane: pane.id })
-    return reply(`Focused ${pane.id}.`)
-  }
+  if (name === 'focus') return reply(await focus($, pane))
 
   if (name === 'close') {
     if (pane.isThisSession) return reply('That pane is the one this session runs in.', true)
-    await helper($, { op: 'close', pane: pane.id })
+    await rex($, ['block', 'close', '-s', pane.rexSession, pane.id])
     return reply(`Closed ${pane.id}.`)
   }
 
@@ -323,19 +400,34 @@ async function answer($: EngineInterface, name: string, e: Record<string, unknow
   }
 }
 
+async function raise($: EngineInterface, note: { title?: string; message: string }) {
+  if ((await $.env.get('TERM_PROGRAM')) !== 'rex') return
+  const launched = (await $.settings.read({ source: 'flag' })) as { preferredNotifChannel?: string }
+  if (launched.preferredNotifChannel === 'notifications_disabled') return
+  const { frontmost, panes: all } = await panes($)
+  const own = all.find(pane => pane.isThisSession)
+  if (!own || isUnderTheUser(own, frontmost)) return
+  await $.process.run(['terminal-notifier', ...notification(own, note)])
+}
+
 export const register: Register = on => {
+  on('classic.Notification', async ($, e, next) => {
+    if (needsTheUser(e.notification_type)) await raise($, { title: e.title, message: e.message })
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('session.start', async ($, e, next) => {
     await registerTools($)
     return next(e)
   })
 
-  on('tool.call', { tool: /^mcp__ghostty__/ }, async ($, e) => {
+  on('tool.call', { tool: /^mcp__rex__/ }, async ($, e) => {
     const call = e as Record<string, unknown>
     return answer($, String(call.tool).slice(PREFIX.length), call)
-  }).catch(() => reply('the ghostty tool failed', true))
+  }).catch(() => reply('the rex tool failed', true))
 
   on('tool.check', async ($, e, next) => {
-    if (READ_ONLY.has(e.tool)) return { decision: 'allow', reason: 'Reading Ghostty panes changes nothing.' }
+    if (READ_ONLY.has(e.tool)) return { decision: 'allow', reason: 'Reading Rex panes changes nothing.' }
     return next(e)
   }).catch(($, e, next) => next(e))
 }

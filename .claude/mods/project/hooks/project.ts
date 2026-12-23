@@ -126,9 +126,9 @@ export function leadContext(name: string) {
     '',
     `Spawn few workers: one per open question, at most ${MAX_ACTIVE} running at once, each naming the question or decision its report feeds. A worker writes its report to the file its brief names and messages you a summary. Read the report, decide what it means for the project, record the decision with the advance action when the phase is done, and only then start the next phase\'s work. When a report raises something that is the user\'s call, bring it to them instead of deciding.`,
     '',
-    'Talk to workers with SendMessage to their session name. Type into a worker\'s pane only for a dialog or a menu. You are woken when a worker stops; read its screen with ghostty read since: true only when its message is not enough, and use ghostty wait instead of polling.',
+    'Talk to workers with SendMessage to their session name. Type into a worker\'s pane only for a dialog or a menu. You are woken when a worker stops; read its screen with rex read since: true only when its message is not enough, and use rex wait instead of polling.',
     '',
-    'Permission prompts, spending, pushes and deploys, migrations, deletes and product or values calls are the user\'s. A worker\'s permission dialog reaches your board by itself; when the user answers, press that number in the worker with ghostty key and userApproved: true. Ask anything else that is theirs with the board ask action.',
+    'Permission prompts, spending, pushes and deploys, migrations, deletes and product or values calls are the user\'s. A worker\'s permission dialog reaches your board by itself; when the user answers, press that number in the worker with rex key and userApproved: true. Ask anything else that is theirs with the board ask action.',
   ].join('\n')
 }
 

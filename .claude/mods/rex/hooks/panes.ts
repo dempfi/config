@@ -1,14 +1,16 @@
-export type RawPane = {
+export type PlacedPane = {
   id: string
-  window: number
+  rexSession: string
+  rexSessionLabel: string
+  window: string
   tab: number
-  tabSelected: boolean
-  focusedInTab: boolean
   isFront: boolean
+}
+
+export type RawPane = PlacedPane & {
   title: string
   cwd: string
-  tty: string
-  foregroundPid: number
+  foregroundPid?: number
 }
 
 export type SessionRecord = {
@@ -20,6 +22,7 @@ export type SessionRecord = {
 }
 
 export type Pane = RawPane & {
+  tty?: string
   foreground?: string
   session?: { name?: string; id: string; status?: string; kind?: string }
   isThisSession: boolean
@@ -51,11 +54,13 @@ export function joinPanes(
     if (tty && tty !== '??') sessionByTty.set(tty, session)
   }
   return raw.map((pane): Pane => {
-    const session = sessionByTty.get(shortTty(pane.tty))
-    const foreground = processes.get(pane.foregroundPid)?.command
+    const running = pane.foregroundPid === undefined ? undefined : processes.get(pane.foregroundPid)
+    const session = running && sessionByTty.get(running.tty)
     return {
       ...pane,
-      ...(foreground ? { foreground: foreground.slice(foreground.lastIndexOf('/') + 1) } : {}),
+      ...(running
+        ? { tty: running.tty, foreground: running.command.slice(running.command.lastIndexOf('/') + 1) }
+        : {}),
       ...(session
         ? { session: { name: session.name, id: session.sessionId, status: session.status, kind: session.kind } }
         : {}),
@@ -70,7 +75,7 @@ export function findPane(panes: Pane[], query: string) {
   const matches = panes.filter(
     pane =>
       pane.id === wanted ||
-      shortTty(pane.tty) === tty ||
+      pane.tty === tty ||
       pane.session?.name === wanted ||
       pane.session?.id === wanted,
   )
@@ -198,11 +203,39 @@ export function headline(pane: Pane) {
     : pane.session
       ? `${pane.session.name ?? pane.session.id} (${pane.session.status ?? 'unknown'})`
       : (pane.foreground ?? 'shell')
-  return `${shortTty(pane.tty)} ${who}`
+  return `${pane.tty ?? pane.id} ${who}`
+}
+
+const ASKS_THE_USER = new Set([
+  'permission_prompt',
+  'worker_permission_prompt',
+  'agent_needs_input',
+  'push_notification',
+  'plugin_notification',
+  'auth_storage_failure',
+])
+
+export function needsTheUser(notificationType: string) {
+  return ASKS_THE_USER.has(notificationType)
+}
+
+export function notification(pane: Pane, note: { title?: string; message: string }) {
+  return [
+    '-title',
+    note.title || 'Claude Code',
+    '-subtitle',
+    pane.session?.name ?? pane.title,
+    '-message',
+    note.message,
+    '-group',
+    `rex-pane-${pane.id}`,
+    '-execute',
+    `PATH=/opt/homebrew/bin:$PATH rex focus -s ${pane.rexSession} ${pane.id}; open -b com.superlogical.rex`,
+  ]
 }
 
 export function describePane(pane: Pane, cwd?: string) {
-  const where = `w${pane.window}t${pane.tab}${pane.isFront ? '*' : ''}`
+  const where = `${pane.rexSessionLabel}:${pane.tab}${pane.isFront ? '*' : ''}`
   const place = pane.cwd && pane.cwd !== cwd ? ` ${pane.cwd}` : ''
   return `${headline(pane)} ${where} "${pane.title}"${place}`
 }

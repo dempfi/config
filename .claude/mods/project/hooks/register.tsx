@@ -118,7 +118,7 @@ async function blockedSince($: EngineInterface, project: string, worker: Worker)
 
 async function escalate($: EngineInterface, worker: Worker) {
   if (!worker.pane) return false
-  const screen = await ghostty($, 'read', { pane: worker.pane, lines: 40 }).catch(() => '')
+  const screen = await rex($, 'read',{ pane: worker.pane, lines: 40 }).catch(() => '')
   const dialog = dialogExcerpt(screen)
   if (!dialog) return false
   const text = `${worker.name} asks permission`
@@ -175,11 +175,11 @@ async function uuid($: EngineInterface) {
 }
 
 async function markTab($: EngineInterface, pane: string, title: string, color: string) {
-  await ghostty($, 'tab', { pane, title, color }).catch(() => '')
+  await rex($, 'tab', { pane, title, color }).catch(() => '')
 }
 
-async function ghostty($: EngineInterface, name: 'open' | 'close' | 'tab' | 'read', args: Record<string, unknown>) {
-  const ran = await $.tool.call({ tool: `mcp__ghostty__${name}`, ...args } as Parameters<EngineInterface['tool']['call']>[0])
+async function rex($: EngineInterface, name: 'open' | 'close' | 'tab' | 'read', args: Record<string, unknown>) {
+  const ran = await $.tool.call({ tool: `mcp__rex__${name}`, ...args } as Parameters<EngineInterface['tool']['call']>[0])
   if (ran.deny !== undefined) throw new Error(ran.deny)
   return typeof ran.result === 'string' ? ran.result : (ran.text ?? '')
 }
@@ -232,8 +232,8 @@ async function spawn($: EngineInterface, lead: Lead, request: ProjectRequest) {
   const sessionId = await uuid($)
   const sessionName = `${lead.name}-${role}`
   const command = spawnCommand({ sessionId, sessionName, briefPath, taskPath, settingsPath, model: request.model, automated })
-  const opened = await ghostty($, 'open', { where: 'tab', cwd, command, title: `${lead.name} · ${role}` })
-  const pane = /pane ([0-9A-Fa-f-]{36})/.exec(opened)?.[1]
+  const opened = await rex($, 'open', { where: 'tab', cwd, command, title: `${lead.name} · ${role}` })
+  const pane = /pane (block:[0-9a-f-]{36})/.exec(opened)?.[1]
   if (pane) await markTab($, pane, `${lead.name} · ${role}`, lead.color)
 
   const worker: Worker = {
@@ -362,7 +362,7 @@ async function serve($: EngineInterface, request: ProjectRequest) {
   const worker = lead.workers.find(one => one.role === role)
   if (!worker) throw new Error(`no worker "${role}"`)
   if (request.action === 'finish') return finish($, worker)
-  if (worker.pane) await ghostty($, 'close', { pane: worker.pane }).catch(() => '')
+  if (worker.pane) await rex($, 'close',{ pane: worker.pane }).catch(() => '')
   const kept = await removeWorktree($, worker)
   await saveLead($, { ...lead, workers: lead.workers.filter(one => one.role !== role) })
   return `Closed ${worker.name}.${kept}`

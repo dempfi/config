@@ -146,22 +146,24 @@ function hash(text: string) {
   return h.toString(36)
 }
 
-export function parseFont(config: string): Font {
-  const family = /^font-family = (.+)$/m.exec(config)?.[1]?.trim()
-  const size = Number(/^font-size = ([\d.]+)/m.exec(config)?.[1])
-  const adjust = /^adjust-cell-height = ([\d.]+)%/m.exec(config)?.[1]
-  return {
-    family: family || 'Menlo',
-    size: size > 0 ? size : 13,
-    heightAdjust: adjust ? Number(adjust) / 100 : 0,
-    labelScale: LABEL_SCALE,
-  }
+async function rexSetting($: EngineInterface, name: string) {
+  const shown = await $.process.run(['defaults', 'read', 'com.superlogical.rex', `Workspace.${name}`]).catch(() => null)
+  return shown?.exitCode === 0 ? shown.stdout.trim() : ''
 }
 
 async function fontOf($: EngineInterface) {
   if (!terminalFont) {
-    const shown = await $.process.run(['ghostty', '+show-config']).catch(() => null)
-    terminalFont = parseFont(shown?.stdout ?? '')
+    const [family, size, heightPercent] = await Promise.all([
+      rexSetting($, 'terminalFontName'),
+      rexSetting($, 'terminalFontPointSize'),
+      rexSetting($, 'terminalCellHeightPercent'),
+    ])
+    terminalFont = {
+      family: family || 'Menlo',
+      size: Number(size) || 13,
+      heightAdjust: Number(heightPercent) / 100,
+      labelScale: LABEL_SCALE,
+    }
   }
   return terminalFont
 }

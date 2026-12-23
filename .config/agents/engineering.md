@@ -32,6 +32,15 @@ These override default helpfulness instincts.
 
 **Archaeology lives in git — not in the source, and not in the docs.** How something got this way is already recorded in commits, PRs and the issue tracker, so it must not be duplicated anywhere else: comments, test names, fixture headers, docstrings, specs, design docs, READMEs. Documentation states what is true NOW and why it must be — never what changed, when, what it replaced, or what was tried first. A doc written as a changelog decays into a list of claims a reader cannot tell apart from the current ones. That means **no** session/message/turn/commit ids, dates, ticket refs, "previously / used to / was tried / re-added / re-locked", A/B results, measurement transcripts (`4/6`, `n=4`, `~140 tok`, `measured 2026-…`), or before/after framing. State the behavior in the present tense and the constraint that makes it necessary — if a past failure is the reason a guard exists, describe **the failure the guard prevents**, not when it happened or where it was found. Keep a number only when the number *is* the constraint (a budget, threshold, price band, unit), never when it is the evidence. Write it so a reader who has never seen the git history loses nothing.
 
+## Terminal layout in Rex
+
+In Rex, a session is a project, a tab is one task in it, and a pane is a helper for that task. Many agent conversations run at once, and this layout keeps each one findable: the session picker lists projects, and the tab row lists the current project's tasks.
+
+- A task gets its own tab, with one agent conversation in it. A git worktree is another task of the same project, so it is a tab in that project's session.
+- What supports a task (dev server, logs, tests) opens as a split beside your own pane.
+- A separate task opens as a new tab in the project's session. Create a session only for a project that has none.
+- Leave the focus where the user has it, and name each tab you open after its task.
+
 ## Code search
 
 Three tools, reached in this order:

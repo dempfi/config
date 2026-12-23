@@ -6,6 +6,8 @@ import {
   isUnderTheUser,
   joinPanes,
   matcher,
+  needsTheUser,
+  notification,
   parsePs,
   showsPermissionDialog,
   tabTitle,
@@ -114,27 +116,27 @@ test('a question or a plain prompt is not a permission dialog', async () => {
   expect(showsPermissionDialog('❯ continue with the migration\n')).toBe(false)
 })
 
-function raw(id: string, tty: string, extra: Partial<RawPane> = {}): RawPane {
+function raw(id: string, foregroundPid?: number, extra: Partial<RawPane> = {}): RawPane {
   return {
     id,
-    window: 1,
+    rexSession: 'session:1',
+    rexSessionLabel: 'lantern',
+    window: 'window:1',
     tab: 1,
-    tabSelected: false,
-    focusedInTab: true,
     isFront: false,
     title: id,
     cwd: '/x/app',
-    tty,
-    foregroundPid: 0,
+    foregroundPid,
     ...extra,
   }
 }
 
 const PS = [
   '  100 ttys001  /usr/local/bin/claude',
+  '  150 ttys001  /bin/zsh -c make',
   '  200 ttys002  npm run dev',
   '  300 ttys003  -/opt/homebrew/bin/fish',
-  '  400 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty',
+  '  400 ??       /usr/local/bin/claude',
 ].join('\n')
 
 const SESSIONS = [
@@ -142,32 +144,34 @@ const SESSIONS = [
   { pid: 400, sessionId: 'bg', name: 'background', status: 'idle', kind: 'bg' },
 ]
 
-test('a pane running claude is matched to its session through its tty', async () => {
-  const panes = joinPanes([raw('A', '/dev/ttys001', { foregroundPid: 100 })], SESSIONS, parsePs(PS), 'zzz')
-  expect(panes[0]?.session?.name).toBe('acme-57')
-  expect(panes[0]?.session?.status).toBe('busy')
-  expect(panes[0]?.isThisSession).toBe(false)
+test('a pane is matched to its session through its tty, whatever claude runs in front', async () => {
+  for (const pid of [100, 150]) {
+    const panes = joinPanes([raw('A', pid)], SESSIONS, parsePs(PS), 'zzz')
+    expect(panes[0]?.session?.name).toBe('acme-57')
+    expect(panes[0]?.session?.status).toBe('busy')
+    expect(panes[0]?.isThisSession).toBe(false)
+  }
 })
 
 test('a session with no terminal claims no pane', async () => {
-  const panes = joinPanes([raw('D', '/dev/ttys004')], SESSIONS, parsePs(PS), 'zzz')
-  expect(panes[0]?.session).toBe(undefined)
+  const panes = joinPanes([raw('D', 400), raw('E')], SESSIONS, parsePs(PS), 'zzz')
+  expect(panes.map(pane => pane.session)).toEqual([undefined, undefined])
 })
 
 test('the pane this session runs in is marked', async () => {
-  const panes = joinPanes([raw('A', '/dev/ttys001')], SESSIONS, parsePs(PS), 'aaa')
+  const panes = joinPanes([raw('A', 100)], SESSIONS, parsePs(PS), 'aaa')
   expect(panes[0]?.isThisSession).toBe(true)
 })
 
 test('a plain pane reports its foreground program by name', async () => {
-  const panes = joinPanes([raw('B', '/dev/ttys002', { foregroundPid: 200 })], SESSIONS, parsePs(PS), 'zzz')
+  const panes = joinPanes([raw('B', 200)], SESSIONS, parsePs(PS), 'zzz')
   expect(panes[0]?.foreground).toBe('npm run dev')
   expect(panes[0]?.session).toBe(undefined)
 })
 
 test('a pane is found by id, tty in either spelling, or session name', async () => {
   const panes = joinPanes(
-    [raw('A', '/dev/ttys001'), raw('B', '/dev/ttys002')],
+    [raw('A', 100), raw('B', 200), raw('C')],
     SESSIONS,
     parsePs(PS),
     'zzz',
@@ -177,14 +181,30 @@ test('a pane is found by id, tty in either spelling, or session name', async () 
   expect(findPane(panes, '/dev/ttys002')?.id).toBe('B')
   expect(findPane(panes, 'acme-57')?.id).toBe('A')
   expect(() => findPane(panes, 'nope')).toThrow()
+  expect(() => findPane(panes, '')).toThrow()
 })
 
-test('only the front pane of a frontmost Ghostty is under the user', async () => {
-  const panes = joinPanes([raw('A', '/dev/ttys001', { isFront: true })], SESSIONS, parsePs(PS), 'zzz')
+test('only the front pane of a frontmost Rex is under the user', async () => {
+  const panes = joinPanes([raw('A', 100, { isFront: true })], SESSIONS, parsePs(PS), 'zzz')
   const pane = panes[0]
   if (!pane) throw new Error('no pane')
   expect(isUnderTheUser(pane, true)).toBe(true)
   expect(isUnderTheUser(pane, false)).toBe(false)
+})
+
+test('clicking a notification focuses the pane that raised it', async () => {
+  const [pane] = joinPanes([raw('block:a', 100)], SESSIONS, parsePs(PS), 'aaa')
+  if (!pane) throw new Error('no pane')
+  const args = notification(pane, { title: 'Waiting on you', message: 'Pick a plan' })
+  const option = (flag: string) => args[args.indexOf(flag) + 1]
+  expect(option('-message')).toBe('Pick a plan')
+  expect(option('-subtitle')).toBe('acme-57')
+  expect(option('-execute')).toContain('rex focus -s session:1 block:a')
+})
+
+test('only notifications that ask something of the user are raised', async () => {
+  for (const type of ['permission_prompt', 'agent_needs_input', 'plugin_notification']) expect(needsTheUser(type)).toBe(true)
+  for (const type of ['idle_prompt', 'agent_completed', 'something_new']) expect(needsTheUser(type)).toBe(false)
 })
 
 test('a read keeps the last lines and drops the blank rows under them', async () => {
