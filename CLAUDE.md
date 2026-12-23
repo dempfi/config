@@ -29,7 +29,13 @@ Or run locally:
   Light, Mirage and Dark themes in `.claude/themes/`, matching the Ghostty palette
 - `.codex/` - Codex instruction files, copied to `~/.codex/`
 - `font/` - Custom Iosevka TTF fonts (copied to `~/Library/Fonts/`)
-- `.config/ghostty/config` - Ghostty settings; the Ayu themes it names ship with Ghostty. Xcode themes are installed from [ayu-theme/ayu-xcode](https://github.com/ayu-theme/ayu-xcode)
+- `.config/rex/` - [Rex](https://www.superlogical.com/rex), the terminal of choice. `init.lua` holds
+  its key bindings, the only settings Rex reads from a file. `settings.plist` holds everything set
+  in its Settings window: Iosevka, the cursor, the layout, and the Ayu themes, Light by day and
+  Mirage by night. `setup.sh` imports it into the `com.superlogical.rex` preferences, so a setting
+  changed in the app reaches this repo only when it is exported here again. Keep session, server
+  and window state out of that file
+- `.config/ghostty/config` - Ghostty settings, for the Claude Code mods that depend on Ghostty; the Ayu themes it names ship with Ghostty. Xcode themes are installed from [ayu-theme/ayu-xcode](https://github.com/ayu-theme/ayu-xcode)
 - `setup.sh` - Main bootstrap script that installs Homebrew packages, copies configs, and sets macOS preferences
 
 ### AI Agent Layer
@@ -171,4 +177,5 @@ process and exhaust the server's memory at full thread count.
 
 ### Key Homebrew Dependencies
 
-Installed by setup.sh: fish, asdf (version manager), gh, direnv, Ghostty, VS Code
+Installed by setup.sh: fish, asdf (version manager), gh, direnv, Ghostty, VS Code. Rex has
+no Homebrew cask, so setup.sh installs it from its own disk image

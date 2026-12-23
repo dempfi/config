@@ -36,6 +36,14 @@ brew install --cask transmission
 brew install --cask visual-studio-code
 brew install --cask tailscale-app
 
+echo "Installing Rex..."
+REX_DOWNLOAD="$(mktemp -d)"
+curl -fL https://blob.superlogical.com/download/rex-app/stable/latest.dmg -o "$REX_DOWNLOAD/Rex.dmg"
+hdiutil attach "$REX_DOWNLOAD/Rex.dmg" -nobrowse -quiet -mountpoint "$REX_DOWNLOAD/volume"
+ditto "$REX_DOWNLOAD/volume/Rex.app" /Applications/Rex.app
+hdiutil detach "$REX_DOWNLOAD/volume" -quiet
+rm -rf "$REX_DOWNLOAD"
+
 # Mac App Store Apps
 echo "Installing Mac App Store Apps..."
 mas install 497799835 # Install XCode
@@ -161,6 +169,7 @@ defaults write -g NSQuitAlwaysKeepsWindows -bool true
 echo "Planting Configuration Files..."
 git clone git@github.com:dempfi/config.git $HOME/temp
 cp -r "$HOME/temp/.config" "$HOME"
+defaults import com.superlogical.rex "$HOME/.config/rex/settings.plist"
 
 echo "Logging in to GitHub..."
 gh auth status >/dev/null 2>&1 || gh auth login --hostname github.com --git-protocol https --web
