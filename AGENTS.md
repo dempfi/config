@@ -87,8 +87,6 @@ parse. Changing that means the guard silently stops guarding.
 - `.Codex/mods/` - Codex mods, loaded into every session through `CLAUDE_CODE_PLUGIN_DIRS`
   in the tracked settings. They make the terminal do what the desktop app would otherwise be
   needed for, and they depend on Rex:
-  - **inline-images** draws every image an answer names (an absolute path or a `file://` link) and
-    every image a Read call opens, inline under the message, through the terminal's image protocol.
   - **inline-files** previews the text files an answer names inline in the transcript, each with
     controls to expand it or open it in VS Code.
   - **rex** gives Codex tools to list Rex panes, each matched to the Codex session

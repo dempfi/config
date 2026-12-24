@@ -89,8 +89,6 @@ parse. Changing that means the guard silently stops guarding.
 - `.claude/mods/` - Claude Code mods, loaded into every session through `CLAUDE_CODE_PLUGIN_DIRS`
   in the tracked settings. They make the terminal do what the desktop app would otherwise be
   needed for, and they depend on Rex:
-  - **inline-images** draws every image an answer names (an absolute path or a `file://` link) and
-    every image a Read call opens, inline under the message, through the terminal's image protocol.
   - **inline-files** previews the text files an answer names inline in the transcript, each with
     controls to expand it or open it in VS Code.
   - **rex** gives Claude tools to list Rex panes, each matched to the Claude session running in it,
@@ -131,6 +129,11 @@ The Fish prompt system in `.config/fish/functions/` uses interconnected git help
 - `git_is_dirty.fish` - Returns `*` if working tree has changes
 - `git_upstream_status.fish` - Shows ahead/behind counts relative to upstream
 - `git_is_repo.fish`, `git_is_stashed.fish`, `git_is_staged.fish`, `git_is_touched.fish` - Status helpers
+
+`.config/fish/conf.d/rex-images.fish` makes Claude Code draw image thumbnails in Rex. Claude Code
+draws them only in terminals it knows by name, and Rex supports the image protocol without being one
+of them. The variable is set in the shell because Claude Code checks the terminal before it applies
+the `env` block of its own settings.
 
 ### Local services at name.local
 
