@@ -250,6 +250,7 @@ const served = (path, rest) =>
     const daemon = spawn(process.execPath, [SCRIPT, '--serve', path, ...rest], {
       detached: true,
       stdio: ['ignore', 'pipe', openSync(`${path}.log`, 'w')],
+      env: { ...process.env, OUTLIVES_SESSION: '1' },
     })
     daemon.stdout.once('data', () => (daemon.stdout.destroy(), daemon.unref(), ready()))
     daemon.once('exit', ready)

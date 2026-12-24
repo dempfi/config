@@ -69,9 +69,9 @@ listing them again would install a second copy that shadows the plugin's.
   substituted at install time — keep absolute paths out of the tracked file.
 - `.Codex/rules/` - prose rules Codex loads into every session. They state a constraint
   and the reason it must hold; they are advisory, and the hooks below are what enforce them.
-- `.Codex/hooks/` - Node scripts wired to `PreToolUse`/`PostToolUse`/`SessionStart`. A hook exits
+- `.Codex/hooks/` - Node scripts wired to `PreToolUse`/`PostToolUse`/`SessionStart`/`SessionEnd`. A hook exits
   0 to allow and prints a block message to deny, so it is the only layer that can actually stop a
-  tool call. Two families:
+  tool call. Three families:
   - **LSP-first** (`lsp-*.js`, `bash-grep-block.js`) - refuse symbol lookups done by text search,
     naming the LSP call to use instead. `lib/detect-lsp-provider.js` resolves which provider is
     live (Serena, cclsp, native LSP) so the suggestion is callable rather than generic. Read gates
@@ -80,6 +80,11 @@ listing them again would install a second copy that shadows the plugin's.
     smuggled through Bash, `git add -A`, session links and AI attribution in commits and PRs, and
     every write path into Slack. `no-comments-guard.md` documents the language table and the
     `.Codex/allow-comments` escape hatch; `no-comments-guard.test.sh` is its test suite.
+  - **Cleanup** (`started.cjs`) - a session that ends takes with it every process it started and
+    shuts down each iOS simulator it booted, unless another open session uses that simulator too.
+    Every new session does the same for sessions that died without ending. A process meant to
+    outlive its session is started with `OUTLIVES_SESSION=1` in its environment, and what is
+    opened in a terminal pane of its own is never touched. `started.test.cjs` is its test suite.
 
 A hook that crashes fails open, so each one coerces its inputs and exits 0 on anything it cannot
 parse. Changing that means the guard silently stops guarding.

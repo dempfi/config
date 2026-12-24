@@ -139,6 +139,15 @@
             "statusMessage": "Checking Slack posting"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/started.cjs before"
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -150,6 +159,14 @@
             "command": "node ~/.claude/hooks/lsp-session-reset.js"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/started.cjs sweep"
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -159,6 +176,25 @@
           {
             "type": "command",
             "command": "node ~/.claude/hooks/lsp-usage-tracker.js"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/started.cjs after"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/started.cjs end"
           }
         ]
       }
