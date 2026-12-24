@@ -173,7 +173,7 @@
   "enabledPlugins": {
     "swift-lsp-quiet@swift-lsp-quiet-marketplace": true,
     "figma@claude-plugins-official": true,
-    "typescript-lsp@claude-plugins-official": true
+    "typescript-native-lsp@typescript-native-lsp-marketplace": true
   },
   "extraKnownMarketplaces": {
     "cloudflare": {
@@ -192,6 +192,12 @@
       "source": {
         "source": "directory",
         "path": "__HOME__/.claude/marketplaces/swift-lsp-quiet"
+      }
+    },
+    "typescript-native-lsp-marketplace": {
+      "source": {
+        "source": "directory",
+        "path": "__HOME__/.claude/marketplaces/typescript-native-lsp"
       }
     },
     "claude-for-financial-services": {
