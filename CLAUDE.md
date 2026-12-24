@@ -111,13 +111,6 @@ parse. Changing that means the guard silently stops guarding.
     answer given on the board reaches the session as a message, and a parked question notifies
     the user. Its chart tool paints line, scatter, bar and horizontal bar charts with AppKit,
     labels inside, inline in the transcript or pinned to the board.
-  - **project** turns a session into a project lead with `/project <name>`. The lead interviews
-    the user until the problem is agreed, then runs real Claude sessions in Rex tabs as its
-    workers, each in its own git worktree when it changes code. It talks to them by message,
-    wakes when one stops, and unblocks it within the user's intent; the user's calls go to the
-    lead's board. A worker's permission dialog reaches that board on its own, through the
-    worker's Notification hook, and the user's answer is pressed in the worker. The lead's strip
-    is the project's color and title; a worker's is a hazard tape marked automated.
 
   `claude plugin test .claude/mods/<mod>` runs a mod's tests.
 
