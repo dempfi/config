@@ -3,4 +3,4 @@ inherit = "core"
 
 [shell_environment_policy.set]
 AGENT_BROWSER_SESSION = "claude"
-CLAUDE_CODE_PLUGIN_DIRS = "__HOME__/.claude/mods/inline-images:__HOME__/.claude/mods/rex:__HOME__/.claude/mods/board:__HOME__/.claude/mods/inline-files"
+CLAUDE_CODE_PLUGIN_DIRS = "__HOME__/.claude/mods/inline-images:__HOME__/.claude/mods/rex:__HOME__/.claude/mods/try:__HOME__/.claude/mods/board:__HOME__/.claude/mods/inline-files"

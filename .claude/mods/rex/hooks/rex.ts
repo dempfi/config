@@ -6,14 +6,52 @@ export type View = {
   session_id: string
   label: string
   active_window_id: string
-  windows: {
-    window_id: string
-    focused_block_id: string
-    layers: { blocks: { block_id: string; creator_name: string }[] }[]
-  }[]
+  windows: Window[]
 }
 
-export type Client = { info?: { kind: string }; session_ids?: string[] }
+export type Window = {
+  window_id: string
+  label: string
+  focused_block_id: string
+  layers: { blocks: { block_id: string; creator_name: string; owner?: string }[] }[]
+}
+
+export type Client = { client_id: string; info?: { kind: string }; principal: { transport: string }; session_ids?: string[] }
+
+export const WAIT_UNTIL_RESTED = `
+local deadline = os.time() + rex.args.seconds
+local function report()
+  local reply = rex.call("block.method", { session_id = rex.session_id, block_id = rex.block_id, method = "program_status" })
+  for _, record in ipairs(reply and reply.records or {}) do
+    if not record.id then return record end
+  end
+  return { state = "ended" }
+end
+local function concerns(ev, ctx)
+  return ctx.block_id == rex.block_id and ev.record ~= nil and not ev.record.id
+end
+while true do
+  local now = report()
+  local left = deadline - os.time()
+  if now.state ~= "working" or left <= 0 then return now end
+  rex.wait("terminal.program_status_changed", concerns, math.min(left, 15))
+end
+`
+
+export function windowOf(view: View, block: string) {
+  return view.windows.find(window => window.layers.some(layer => layer.blocks.some(one => one.block_id === block)))
+}
+
+export function isUnnamed(window: Window) {
+  return window.label === `Window ${window.window_id.slice(-8)}`
+}
+
+export function isShownRemotely(view: View, block: string, clients: Client[]) {
+  const owner = view.windows
+    .flatMap(window => window.layers.flatMap(layer => layer.blocks))
+    .find(one => one.block_id === block)?.owner
+  return clients.some(client => client.client_id === owner && client.principal.transport !== 'unix')
+}
 
 export const PLACES = ['tab', 'session', 'right', 'left', 'above', 'below'] as const
 export type Place = (typeof PLACES)[number]

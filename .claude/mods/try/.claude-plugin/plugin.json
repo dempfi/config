@@ -1,0 +1,1 @@
+{ "name": "try", "version": "0.2.0", "description": "Starts apps in their own Rex tab on a free port with local and LAN links, finds the copy already running, and keeps dev servers out of Bash calls" }

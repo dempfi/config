@@ -37,9 +37,16 @@ These override default helpfulness instincts.
 In Rex, a session is a project, a tab is one task in it, and a pane is a helper for that task. Many agent conversations run at once, and this layout keeps each one findable: the session picker lists projects, and the tab row lists the current project's tasks.
 
 - A task gets its own tab, with one agent conversation in it. A git worktree is another task of the same project, so it is a tab in that project's session.
-- What supports a task (dev server, logs, tests) opens as a split beside your own pane.
+- What supports a task (logs, tests) opens as a split beside your own pane.
+- A dev server runs in its own tab in the project's session, never inside a shell call of yours. It outlives the conversation that started it, so look for a running copy before starting another.
 - A separate task opens as a new tab in the project's session. Create a session only for a project that has none.
-- Leave the focus where the user has it, and name each tab you open after its task.
+- Leave the focus where the user has it.
+
+Every tab and pane carries a name of one or two words saying what the work is about: `billing`, `paper draft`, `dev server`. Never a sentence, a path, a command, a ticket or channel id, or the project's name, which the session already shows.
+
+- **Name your own tab and pane** as soon as the first request makes the work clear, unasked and before the work itself: `rex window rename 'billing' && rex block rename 'billing'`. Both act on your own pane when no target is given. Skip it when `REX_BLOCK` is unset, and in a subagent, which shares its parent's pane.
+- **Rename both when the work moves to a different subject**, never for a step within the same one. A name the user chose stays.
+- **Name what you open** the same way: a tab after its task, a split after what runs in it (`logs`, `tests`). In a split beside another agent, rename only your own pane; the tab belongs to the task.
 
 ## Code search
 

@@ -3,12 +3,14 @@ import {
   type RawPane,
   clean,
   findPane,
+  headline,
   isUnderTheUser,
   joinPanes,
   matcher,
   needsTheUser,
   notification,
   parsePs,
+  rootReport,
   showsPermissionDialog,
   tabTitle,
   tail,
@@ -151,6 +153,22 @@ test('a pane is matched to its session through its tty, whatever claude runs in 
     expect(panes[0]?.session?.status).toBe('busy')
     expect(panes[0]?.isThisSession).toBe(false)
   }
+})
+
+test('a session line says what the session waits for and its own words, not only busy or idle', async () => {
+  const report = rootReport([
+    { id: 'agent-1', state: 'working' },
+    { state: 'blocked', kind: 'question', msg: 'pick a plan' },
+  ])
+  const [pane] = joinPanes([raw('A', 100, { report })], SESSIONS, parsePs(PS), 'zzz')
+  if (!pane) throw new Error('no pane')
+  expect(headline(pane)).toBe('ttys001 acme-57 (blocked on question: pick a plan)')
+})
+
+test('a session that reports nothing to Rex keeps the status it records itself', async () => {
+  const [pane] = joinPanes([raw('A', 100, { report: rootReport([]) })], SESSIONS, parsePs(PS), 'zzz')
+  if (!pane) throw new Error('no pane')
+  expect(headline(pane)).toBe('ttys001 acme-57 (busy)')
 })
 
 test('a session with no terminal claims no pane', async () => {

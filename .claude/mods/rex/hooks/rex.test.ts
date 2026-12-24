@@ -1,7 +1,9 @@
 import { expect, test } from 'claude-code/testing'
-import { type View, appSessions, chord, openCommand, placedPanes, screenRows } from './rex.ts'
+import { type Client, type View, appSessions, chord, isShownRemotely, isUnnamed, openCommand, placedPanes, screenRows, windowOf } from './rex.ts'
 
 const TERMINAL = 'com.superlogical.terminal'
+
+const client = (client_id: string, transport: string, rest: Partial<Client> = {}): Client => ({ client_id, principal: { transport }, ...rest })
 
 const VIEW: View = {
   session_id: 'session:1',
@@ -9,12 +11,14 @@ const VIEW: View = {
   active_window_id: 'window:2',
   windows: [
     {
-      window_id: 'window:1',
+      window_id: 'window:01a2-7bf87995',
+      label: 'Window 7bf87995',
       focused_block_id: 'block:a',
-      layers: [{ blocks: [{ block_id: 'block:a', creator_name: TERMINAL }] }],
+      layers: [{ blocks: [{ block_id: 'block:a', creator_name: TERMINAL, owner: 'client:app' }] }],
     },
     {
       window_id: 'window:2',
+      label: 'billing',
       focused_block_id: 'block:c',
       layers: [
         {
@@ -32,7 +36,7 @@ const VIEW: View = {
 test('every terminal of a session is placed in its tab, and other blocks are left out', async () => {
   const placed = placedPanes(VIEW, new Set(['session:1']))
   expect(placed.map(pane => [pane.id, pane.window, pane.tab])).toEqual([
-    ['block:a', 'window:1', 1],
+    ['block:a', 'window:01a2-7bf87995', 1],
     ['block:b', 'window:2', 2],
     ['block:c', 'window:2', 2],
   ])
@@ -49,11 +53,21 @@ test('the front pane is the focused one of the active tab, in a session the app 
 
 test('only app clients hold sessions in front of the user', async () => {
   const sessions = appSessions([
-    { info: { kind: 'app' }, session_ids: ['session:1'] },
-    { info: { kind: 'cli' }, session_ids: ['session:2'] },
-    {},
+    client('client:app', 'unix', { info: { kind: 'app' }, session_ids: ['session:1'] }),
+    client('client:cli', 'unix', { info: { kind: 'cli' }, session_ids: ['session:2'] }),
+    client('client:bare', 'unix'),
   ])
   expect([...sessions]).toEqual(['session:1'])
+})
+
+test('a pane is shown remotely when the app that owns it reaches the server over a network', async () => {
+  expect(isShownRemotely(VIEW, 'block:a', [client('client:app', 'tcp')])).toBe(true)
+  expect(isShownRemotely(VIEW, 'block:a', [client('client:app', 'unix'), client('client:other', 'tcp')])).toBe(false)
+})
+
+test('a tab counts as unnamed only while it carries the label Rex gave it', async () => {
+  const named = ['block:a', 'block:b'].map(block => windowOf(VIEW, block)).map(window => window && isUnnamed(window))
+  expect(named).toEqual([true, false])
 })
 
 test('the screen is the last rows of a capture', async () => {

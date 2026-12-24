@@ -101,11 +101,18 @@ parse. Changing that means the guard silently stops guarding.
     someone is typing in. Rex does not say which of its sessions is on screen, so the focused pane
     of every session the app holds counts as in front. Typing into a pane that shows a permission
     dialog is refused unless the user approved that prompt, so no session approves another's
-    permissions on its own. A read can return only what changed since the last one, and a wait
-    blocks on a pane's text or a session going idle, so watching costs no polling turns. Tabs are
+    permissions on its own. Each session is listed with the state it reports to Rex, what it waits
+    for and its own words on the work. A read can return only what changed since the last one, and a
+    wait blocks on a pane's text or a session going idle, so watching costs no polling turns. A file
+    or link opens on the computer the user is sitting at, also when they view the session remotely.
+    A session in a tab with Rex's default name is told to name it before the work starts. Tabs are
     renamed and marked with a colored circle, so a project's tabs group by color. A session that
     needs the user raises a macOS notification through `terminal-notifier`, and clicking it focuses
     the pane.
+  - **try** starts an app of the repo in its own Rex tab on a free port and answers with its local
+    and LAN links, or with the links of the copy already running in any tab; a git worktree counts as
+    its own copy. A Bash call that would start a dev server is refused, so every server is a tab
+    the user can see, read and stop, and it runs until that tab is closed.
   - **board** is a pane the user and one session share: the session's plan ticked off live, the
     questions it parks for the user instead of stopping, and the settled state of the work. An
     answer given on the board reaches the session as a message, and a parked question notifies

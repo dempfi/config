@@ -3,6 +3,7 @@ import {
   type Pane,
   type PlacedPane,
   type RawPane,
+  type Report,
   type SessionRecord,
   describePane,
   findPane,
@@ -10,6 +11,7 @@ import {
   isUnderTheUser,
   joinPanes,
   parsePs,
+  rootReport,
   showsPermissionDialog,
   TAB_COLORS,
   clean,
@@ -26,22 +28,28 @@ import {
   type Client,
   PLACES,
   type View,
+  WAIT_UNTIL_RESTED,
   appSessions,
   chord,
   isPlace,
+  isShownRemotely,
+  isUnnamed,
   openCommand,
   placedPanes,
   screenRows,
+  windowOf,
 } from './rex.ts'
 
 const PREFIX = 'mcp__rex__'
 const TOOL = (name: string) => `${PREFIX}${name}`
 const READ_ONLY = new Set([TOOL('panes'), TOOL('read'), TOOL('wait')])
 const REX_APP = 'com.superlogical.rex'
-const IDLE_POLL = '3'
 const TEXT_POLL = '5'
 const WAIT_DEFAULT = 120
-const WAIT_MAX = 600
+const WAIT_MAX = 590
+const WAIT_GRACE = 10
+const NAME_THE_TAB =
+  "This Rex tab still has its default name. Your first action on this request, even a short question, is a Bash call that names the tab and pane after its subject in one or two words, e.g. for invoice work: rex window rename 'billing' && rex block rename 'billing'. Do not mention it in your reply. Only a request with no subject, such as a greeting, waits for the next one."
 const DIALOG_MARK = '[permission dialog on screen]'
 
 const lastRead = new Map<string, string>()
@@ -52,7 +60,7 @@ const TOOLS = [
   {
     name: 'panes',
     description:
-      'Rex panes, one per line: tty, what runs there (Claude session and status, or the program), <Rex session>:<tab> (* in front), title, and the cwd when it differs from yours.',
+      'Rex panes, one per line: tty, what runs there (Claude session with its state, what it waits for and its own words on the work, or the program), <Rex session>:<tab> (* in front), title, and the cwd when it differs from yours.',
     inputSchema: { type: 'object', properties: {} },
     isDeferred: false,
   },
@@ -74,7 +82,7 @@ const TOOLS = [
   {
     name: 'wait',
     description:
-      'Waits until a pane shows text (plain, or /regex/), or until the Claude session in it stops working (idle: true), up to timeout seconds (120 by default, 600 at most). Returns what it saw.',
+      'Waits until a pane shows text (plain, or /regex/), or until the Claude session in it stops working (idle: true), up to timeout seconds (120 by default, 590 at most). Returns what it saw.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -147,6 +155,15 @@ const TOOLS = [
     },
   },
   {
+    name: 'show',
+    description: 'Opens a file or URL in its default app on the computer the user is sitting at, also when they view this session from another one.',
+    inputSchema: {
+      type: 'object',
+      properties: { target: { type: 'string', description: 'absolute file path or URL' } },
+      required: ['target'],
+    },
+  },
+  {
     name: 'focus',
     description: 'Brings a pane to the front for the user.',
     inputSchema: { type: 'object', properties: { pane: PANE }, required: ['pane'] },
@@ -180,6 +197,10 @@ function blockCall<T>($: EngineInterface, at: Anchor, method: string) {
   return rexJson<T>($, ['block', 'call', '-s', at.session, '-b', at.block, method])
 }
 
+function foregroundOf($: EngineInterface, at: Anchor) {
+  return blockCall<{ foreground?: { pid: number; cwd?: string } | null }>($, at, 'process')
+}
+
 const anchorOf = (pane: PlacedPane): Anchor => ({ session: pane.rexSession, block: pane.id })
 
 async function isRexFrontmost($: EngineInterface) {
@@ -189,11 +210,12 @@ async function isRexFrontmost($: EngineInterface) {
 }
 
 async function running($: EngineInterface, placed: PlacedPane): Promise<RawPane> {
-  const [{ foreground }, { title }] = await Promise.all([
-    blockCall<{ foreground?: { pid: number; cwd?: string } | null }>($, anchorOf(placed), 'process'),
+  const [{ foreground }, { title }, { records }] = await Promise.all([
+    foregroundOf($, anchorOf(placed)),
     blockCall<{ title?: string }>($, anchorOf(placed), 'title'),
+    blockCall<{ records: Parameters<typeof rootReport>[0] }>($, anchorOf(placed), 'program_status'),
   ])
-  return { ...placed, title: title ?? '', cwd: foreground?.cwd ?? '', foregroundPid: foreground?.pid }
+  return { ...placed, title: title ?? '', cwd: foreground?.cwd ?? '', foregroundPid: foreground?.pid, report: rootReport(records) }
 }
 
 async function listed($: EngineInterface) {
@@ -298,7 +320,51 @@ function refuseInput(pane: Pane, frontmost: boolean, evenIfFocused: unknown) {
   return null
 }
 
+async function rested($: EngineInterface, at: Anchor, seconds: number) {
+  const script = ['rex', '--autostart=false', 'do', '-s', at.session, '-b', at.block, '-e', WAIT_UNTIL_RESTED, `seconds=${seconds}`]
+  const run = await $.process.run(script, { timeoutMs: (seconds + WAIT_GRACE) * 1000 })
+  if (run.exitCode !== 0) throw new Error(run.stderr.trim() || 'the wait failed')
+  return JSON.parse(run.stdout) as Report
+}
+
+function ownView($: EngineInterface, own: Anchor) {
+  return rexJson<View>($, ['session', 'inspect', own.session, '--json'])
+}
+
+async function show($: EngineInterface, target: string) {
+  const block = await $.env.get('REX_BLOCK')
+  const isRemote = block !== undefined && (await isOnAnotherComputer($, { session: block, block }))
+  const ran = await $.process.run(isRemote ? ['rex', '--autostart=false', 'open', target] : ['open', target])
+  if (ran.exitCode !== 0) return reply(ran.stderr.trim() || `could not open ${target}`, true)
+  return reply(`Opened ${target}.`)
+}
+
+async function isOnAnotherComputer($: EngineInterface, own: Anchor) {
+  const [view, { clients }] = await Promise.all([ownView($, own), rexJson<{ clients: Client[] }>($, ['client', 'ls', '--json'])])
+  return isShownRemotely(view, own.block, clients)
+}
+
+async function needsTabName($: EngineInterface) {
+  const block = await $.env.get('REX_BLOCK')
+  if (!block) return false
+  const own = { session: block, block }
+  const [view, { foreground }, sessions, id] = await Promise.all([
+    ownView($, own),
+    foregroundOf($, own),
+    sessionRecords($),
+    $.session.id(),
+  ])
+  const window = windowOf(view, block)
+  const isInFront = sessions.some(session => session.sessionId === String(id) && session.pid === foreground?.pid)
+  return isInFront && window !== undefined && isUnnamed(window)
+}
+
 async function serve($: EngineInterface, name: string, args: Record<string, unknown>) {
+  if (name === 'show') {
+    const target = text(args.target)
+    return target ? show($, target) : reply('show needs a target', true)
+  }
+
   if (name === 'panes') {
     const { frontmost, panes: all } = await panes($)
     const cwd = await $.session.cwd()
@@ -329,18 +395,14 @@ async function serve($: EngineInterface, name: string, args: Record<string, unkn
 
   if (name === 'wait') {
     const seconds = Math.min(WAIT_MAX, typeof args.timeout === 'number' && args.timeout > 0 ? args.timeout : WAIT_DEFAULT)
-    const deadline = Date.now() + seconds * 1000
     if (args.idle === true) {
-      const session = pane.session
-      if (!session) return reply('No Claude session runs in that pane.', true)
-      while (Date.now() < deadline) {
-        const now = (await sessionRecords($)).find(record => record.sessionId === session.id)
-        if (now?.status !== 'busy') return reply(`${session.name ?? session.id} (${now?.status ?? 'ended'}): stopped working`)
-        await $.process.run(['sleep', IDLE_POLL])
-      }
-      return reply(`${headline(pane)}: still working after ${seconds}s`)
+      if (!pane.session) return reply('No Claude session runs in that pane.', true)
+      const report = await rested($, anchorOf(pane), seconds)
+      const outcome = report.state === 'working' ? `still working after ${seconds}s` : 'stopped working'
+      return reply(`${headline({ ...pane, report })}: ${outcome}`)
     }
     if (typeof args.text !== 'string' || !args.text) return reply('wait needs text or idle', true)
+    const deadline = Date.now() + seconds * 1000
     const isMatch = matcher(args.text)
     while (Date.now() < deadline) {
       const screen = await screenOf($, pane, 'screen')
@@ -354,7 +416,8 @@ async function serve($: EngineInterface, name: string, args: Record<string, unkn
   if (name === 'type' || name === 'key') {
     const refusal = refuseInput(pane, frontmost, args.evenIfFocused)
     if (refusal) return reply(refusal, true)
-    if (args.userApproved !== true && showsPermissionDialog(tail(await screenOf($, pane, 'screen'), 40).text))
+    const asksPermission = pane.report?.kind === 'permission' || showsPermissionDialog(tail(await screenOf($, pane, 'screen'), 40).text)
+    if (args.userApproved !== true && asksPermission)
       return reply(
         'That pane shows a permission dialog, which is the user\'s to answer. Ask them on your board; pass userApproved only once they approved this exact prompt.',
         true,
@@ -414,6 +477,12 @@ export const register: Register = on => {
   on('classic.Notification', async ($, e, next) => {
     if (needsTheUser(e.notification_type)) await raise($, { title: e.title, message: e.message })
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    const result = await next(e)
+    if (!(await needsTabName($).catch(() => false))) return result
+    return { ...result, additionalContext: [...(result.additionalContext ?? []), NAME_THE_TAB] }
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {

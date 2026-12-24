@@ -7,10 +7,25 @@ export type PlacedPane = {
   isFront: boolean
 }
 
+export type Report = {
+  state: 'idle' | 'working' | 'blocked' | 'done' | 'error' | 'ended'
+  kind?: 'permission' | 'question' | 'auth'
+  msg?: string
+}
+
 export type RawPane = PlacedPane & {
   title: string
   cwd: string
   foregroundPid?: number
+  report?: Report
+}
+
+export function rootReport(records: (Report & { id?: string })[]): Report | undefined {
+  return records.find(record => record.id === undefined)
+}
+
+export function reportText({ state, kind, msg }: Report) {
+  return [kind ? `${state} on ${kind}` : state, msg].filter(Boolean).join(': ')
 }
 
 export type SessionRecord = {
@@ -201,7 +216,7 @@ export function headline(pane: Pane) {
   const who = pane.isThisSession
     ? 'this session'
     : pane.session
-      ? `${pane.session.name ?? pane.session.id} (${pane.session.status ?? 'unknown'})`
+      ? `${pane.session.name ?? pane.session.id} (${pane.report ? reportText(pane.report) : (pane.session.status ?? 'unknown')})`
       : (pane.foreground ?? 'shell')
   return `${pane.tty ?? pane.id} ${who}`
 }

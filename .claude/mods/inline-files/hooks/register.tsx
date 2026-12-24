@@ -51,10 +51,14 @@ async function toggle($: EngineInterface, path: string) {
   await update($, opened, all => ({ ...all, [path]: !all[path] }))
 }
 
-async function openIn($: EngineInterface, path: string, app?: string) {
-  const command = app ? ['open', '-a', app, path] : ['open', path]
-  const ran = await $.process.run(command, { timeoutMs: 10_000 }).catch(() => null)
+async function openInEditor($: EngineInterface, path: string) {
+  const ran = await $.process.run(['open', '-a', VSCODE, path], { timeoutMs: 10_000 }).catch(() => null)
   if (!ran || ran.exitCode !== 0) $.ui.toast(`Could not open ${basename(path)}`)
+}
+
+async function show($: EngineInterface, path: string) {
+  const shown = await $.tool.call({ tool: 'mcp__rex__show', target: path } as Parameters<EngineInterface['tool']['call']>[0])
+  if (shown.deny !== undefined) $.ui.toast(`Could not open ${basename(path)}: ${shown.deny}`)
 }
 
 async function draw(
@@ -96,8 +100,8 @@ async function draw(
           {cut.hidden > 0 || isExpanded
             ? control(file, 'toggle', isExpanded ? ' less ' : ' more ', () => void toggle($, file.path))
             : null}
-          {control(file, 'code', ' VS Code ', () => void openIn($, file.path, VSCODE))}
-          {control(file, 'open', ' open ', () => void openIn($, file.path))}
+          {control(file, 'code', ' VS Code ', () => void openInEditor($, file.path))}
+          {control(file, 'open', ' open ', () => void show($, file.path))}
         </Box>
         <Text color={MUTED}>{RULE.repeat(inner)}</Text>
         {markdown ? (
