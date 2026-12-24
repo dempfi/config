@@ -86,6 +86,12 @@ listing them again would install a second copy that shadows the plugin's.
 A hook that crashes fails open, so each one coerces its inputs and exits 0 on anything it cannot
 parse. Changing that means the guard silently stops guarding.
 
+- `.claude/marketplaces/` - local plugin marketplaces, one folder per language server, each named in the
+  tracked settings. `typescript-native-lsp` shares one TypeScript server between the sessions of a
+  folder and carries everything it needs: the relay, the TypeScript version it pins, its tests and
+  `server/install.sh`, which installs all of it and is safe to run again. Its README states what it
+  guarantees. Change it in this repository and run the installer; an edit made under `~/.claude` is
+  overwritten by the next install and exists on no other machine.
 - `.claude/mods/` - Claude Code mods, loaded into every session through `CLAUDE_CODE_PLUGIN_DIRS`
   in the tracked settings. They make the terminal do what the desktop app would otherwise be
   needed for, and they depend on Rex:

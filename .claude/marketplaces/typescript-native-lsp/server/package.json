@@ -1,0 +1,11 @@
+{
+  "name": "shared-language-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "typescript": "7.0.2"
+  }
+}

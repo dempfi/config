@@ -16,7 +16,7 @@
           "command": "sh",
           "args": [
             "-c",
-            "exec node \"$HOME/.claude/marketplaces/typescript-native-lsp/plugins/typescript-native-lsp/shared.mjs\" 5 tsc --lsp --stdio"
+            "exec node \"$HOME/.claude/marketplaces/typescript-native-lsp/server/shared.mjs\" 5 tsc --lsp --stdio"
           ],
           "extensionToLanguage": {
             ".ts": "typescript",

@@ -2,3 +2,4 @@
 /.serena/
 .config/gh/hosts.yml
 .config/git/*.local.config
+node_modules/

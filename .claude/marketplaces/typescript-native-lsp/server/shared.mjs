@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { userInfo } from 'node:os'
+import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HANDSHAKE = 'shared-handshake'
 const SOCKETS = `/tmp/shared-lsp-${userInfo().uid}`
 const ATTEMPTS = 5
+const SCRIPT = fileURLToPath(import.meta.url)
+const HERE = dirname(SCRIPT)
+const PINNED = join(HERE, 'node_modules/.bin')
+const VERSIONED = [SCRIPT, join(HERE, 'package-lock.json')].filter(existsSync)
 
 const framed = message => {
   const body = Buffer.from(JSON.stringify({ jsonrpc: '2.0', ...message }))
@@ -119,11 +124,23 @@ const serve = (path, minutes, command, args) => {
   }
 
   const start = () => {
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] })
+    const child = spawn(command, args, {
+      stdio: ['pipe', 'pipe', 'inherit'],
+      env: { ...process.env, PATH: `${PINNED}${delimiter}${process.env.PATH}` },
+    })
     const started = { child, held: [] }
     registrations = []
     child.stdout.on('data', reader(fromServer(started)))
-    child.once('exit', code => server === started && process.exit(code ?? 1))
+    child.stdin.on('error', () => {})
+    child.once('error', failed => {
+      console.error(`${command} did not start: ${failed.message}. Run ${join(HERE, 'install.sh')}`)
+      process.exit(127)
+    })
+    child.once('exit', code => {
+      if (server !== started) return
+      console.error(`${command} stopped with code ${code}`)
+      process.exit(code ?? 1)
+    })
     child.stdin.write(framed({ id: HANDSHAKE, method: 'initialize', params: initialize }))
     return started
   }
@@ -230,9 +247,9 @@ const serve = (path, minutes, command, args) => {
 
 const served = (path, rest) =>
   new Promise(ready => {
-    const daemon = spawn(process.execPath, [fileURLToPath(import.meta.url), '--serve', path, ...rest], {
+    const daemon = spawn(process.execPath, [SCRIPT, '--serve', path, ...rest], {
       detached: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', openSync(`${path}.log`, 'w')],
     })
     daemon.stdout.once('data', () => (daemon.stdout.destroy(), daemon.unref(), ready()))
     daemon.once('exit', ready)
@@ -245,13 +262,20 @@ const attached = async (path, rest, attempts = ATTEMPTS) =>
     return attached(path, rest, attempts - 1)
   })
 
+const stopped = (path, how) => () => {
+  console.error(`the shared language server ${how}; its log is ${path}.log`)
+  process.exit(1)
+}
+
 const attach = async rest => {
   mkdirSync(SOCKETS, { recursive: true, mode: 0o700 })
-  const name = createHash('sha1').update([process.cwd(), ...rest].join('\n')).digest('hex').slice(0, 16)
-  const socket = await attached(`${SOCKETS}/${name}.sock`, rest)
+  const version = VERSIONED.map(file => readFileSync(file, 'utf8'))
+  const name = createHash('sha1').update([process.cwd(), ...rest, ...version].join('\n')).digest('hex').slice(0, 16)
+  const path = `${SOCKETS}/${name}.sock`
+  const socket = await attached(path, rest).catch(stopped(path, 'did not start'))
   process.stdin.pipe(socket)
   socket.pipe(process.stdout)
-  socket.once('close', () => process.exit(1))
+  socket.once('close', stopped(path, 'stopped'))
   process.stdin.once('end', () => process.exit(0))
 }
 

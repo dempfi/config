@@ -15,6 +15,7 @@ echo "Installing Brew Formulae..."
 brew install fish
 brew install mas
 brew install asdf
+brew install node
 brew install MonitorControl
 brew install swiftformat
 brew install gh
@@ -203,6 +204,9 @@ SETTINGS_MERGED="$(mktemp)"
 sed "s|__HOME__|$HOME|g" "$HOME/temp/.claude/settings.json" > "$SETTINGS_TRACKED"
 jq -s '.[0] * .[1]' "$SETTINGS" "$SETTINGS_TRACKED" > "$SETTINGS_MERGED" && mv "$SETTINGS_MERGED" "$SETTINGS"
 rm -f "$SETTINGS_TRACKED"
+
+echo "Installing the shared TypeScript language server..."
+sh "$HOME/.claude/marketplaces/typescript-native-lsp/server/install.sh"
 
 echo "Installing agent skills from upstream..."
 bash "$HOME/.config/agents/install-skills.sh"
