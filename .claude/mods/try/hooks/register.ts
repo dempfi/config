@@ -9,6 +9,7 @@ import {
   entryFile,
   explicitPort,
   isOpenToLan,
+  isWorktree,
   joinPath,
   launchArgs,
   parseListen,
@@ -16,10 +17,11 @@ import {
   runningCopy,
   startsServer,
 } from './servers.ts'
+import { type View, columnPlace } from './column.ts'
 
-type App = { dir: string; script: string; text: string; label: string; tab: string }
+type App = { dir: string; script: string; text: string; label: string; name: string }
 type Package = { name?: string; scripts?: Record<string, string>; workspaces?: string[] | { packages?: string[] } }
-type Tab = { block_ids: [string] }
+type Opened = { block_ids: [string] }
 
 const TOOL = 'mcp__try__try'
 const LISTEN = ['lsof', '-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'n']
@@ -29,18 +31,20 @@ const FALLBACK_PORT = 5173
 const TAIL = 30
 
 const DESCRIPTION = [
-  'Start an app of this repo in its own Rex tab on a free port and get its local and LAN URLs, or the URLs of the copy already running in any tab.',
+  'Get the local and LAN URLs of the app of this repo: those of the server already running from your checkout, whoever started it.',
+  'When none runs, in a git worktree it starts one on a free port in a pane at the right of yours; in the main checkout the server is the user\'s, so it starts nothing until they approve.',
   'Use it whenever the user wants to run, try, test or open the app (on this machine or on a phone), instead of starting a dev server through Bash.',
   'app: an npm script of the root package.json, or a workspace name or folder (optionally followed by its script, "app preview"); empty runs the repo dev script.',
   'Leave app empty to reach the app: a workspace runs alone, outside the stack the repo dev script starts.',
   'The URL it answers first is the one the app printed, such as a local host name the dev script routes.',
-  'The server outlives this session: it runs until its tab is closed.',
+  'The server outlives this session: it runs until its tab or pane is closed.',
 ].join(' ')
 
 const IN_A_TAB = [
-  'Dev servers run in their own Rex tab, where the user sees the log and can stop them, never inside a Bash call.',
-  `Call ${TOOL}: it answers with the URLs of the copy already running, or starts the app on a free port.`,
-  'For a server that needs its own arguments or environment, call mcp__rex__open with where "tab", the folder as cwd and the whole command.',
+  'Dev servers run in a Rex tab or pane of their own, where the user sees the log and can stop them, never inside a Bash call.',
+  `Call ${TOOL}: it answers with the URLs of the copy already running and, in a git worktree, starts one when there is none.`,
+  'In the main checkout, use the server the user has running and ask them before starting any other.',
+  'For a server that needs its own arguments or environment, call mcp__rex__open with where "right" in a git worktree (or "below" the lowest pane already at your right, as next) or, once the user approved it, "tab" in the main checkout, with the folder as cwd and the whole command.',
 ].join(' ')
 
 let chain: Promise<unknown> = Promise.resolve()
@@ -106,7 +110,7 @@ async function workspaceDirs($: EngineInterface, root: string, pkg: Package) {
 }
 
 function rootApp(dir: string, script: string, text: string): App {
-  return { dir, script, text, label: `npm run ${script}`, tab: ['dev', 'start'].includes(script) ? 'dev server' : script }
+  return { dir, script, text, label: `npm run ${script}`, name: ['dev', 'start'].includes(script) ? 'dev server' : script }
 }
 
 async function resolveApp($: EngineInterface, cwd: string, arg: string): Promise<App | { error: string }> {
@@ -129,7 +133,7 @@ async function resolveApp($: EngineInterface, cwd: string, arg: string): Promise
     const chosen = wanted ?? ['dev', 'start'].find(s => match.pkg.scripts?.[s])
     const body = chosen ? match.pkg.scripts?.[chosen] : undefined
     if (!chosen || !body) return { error: `${label} has no ${wanted ?? 'dev or start'} script.` }
-    return { dir: match.dir, script: chosen, text: body, label: `${label} npm run ${chosen}`, tab: `${match.base} ${wanted ?? 'server'}` }
+    return { dir: match.dir, script: chosen, text: body, label: `${label} npm run ${chosen}`, name: `${match.base} ${wanted ?? 'server'}` }
   }
   const known = [...Object.keys(scripts).map(s => `script ${s}`), ...workspaces.map(w => `workspace ${w.pkg.name ?? w.dir}`)]
   return { error: `Nothing named "${arg || 'dev'}" to start in ${cwd}. Choose one of: ${known.join(', ') || 'none'}.` }
@@ -143,11 +147,14 @@ function paneLine(pane: string) {
   return `Its log is on screen there: mcp__rex__read with pane ${pane}. To bring it to the user, call mcp__rex__focus with that pane.`
 }
 
+function localUrls(shown: string, port: number) {
+  return [...new Set([printedUrl(shown) ?? [], `http://localhost:${port}`].flat())]
+}
+
 async function runningText($: EngineInterface, app: App, server: Server) {
-  const url = printedUrl(await screen($, server.pane)) ?? `http://localhost:${server.port}`
   return [
     `${app.label} already runs on port ${server.port} in the Rex tab "${server.tab}", from ${server.cwd}.`,
-    url,
+    ...localUrls(await screen($, server.pane), server.port),
     await lanLine($, server.port, isOpenToLan(server.address)),
     paneLine(server.pane),
   ].join('\n')
@@ -160,7 +167,11 @@ async function start($: EngineInterface, app: App, own: string, preferred: numbe
   const args = launchArgs(devTool(app.text), port, entryText)
   const command = ['env', `PORT=${port}`, 'npm', 'run', app.script, ...(args.length > 0 ? ['--', ...args] : [])].map(quote).join(' ')
 
-  const opened = JSON.parse(await rex($, ['window', 'new', app.tab, '-s', own, '-c', app.dir, '--focus=false', '--json'])) as Tab
+  const place = isWorktree(app.dir)
+    ? ['split', '-s', own, ...columnPlace(JSON.parse(await rex($, ['session', 'inspect', own, '--json'])) as View, own), '--label', app.name]
+    : ['window', 'new', app.name, '-s', own]
+  const where = isWorktree(app.dir) ? `the pane "${app.name}" at the right of this one` : `the Rex tab "${app.name}"`
+  const opened = JSON.parse(await rex($, [...place, '-c', app.dir, '--focus=false', '--json'])) as Opened
   const [pane] = opened.block_ids
   await rex($, ['send', '-s', pane, '-b', pane, command])
   await rex($, ['send-key', '-s', pane, '-b', pane, 'enter'])
@@ -171,14 +182,14 @@ async function start($: EngineInterface, app: App, own: string, preferred: numbe
   switch (state) {
     case 'exited':
       await rex($, ['block', 'close', pane])
-      return [`${command} exited in ${app.dir} before it listened on port ${port}. Its tab is closed; it ended with:`, shown.trim().split('\n').slice(-TAIL).join('\n')].join('\n')
+      return [`${command} exited in ${app.dir} before it listened on port ${port}. Its pane is closed; it ended with:`, shown.trim().split('\n').slice(-TAIL).join('\n')].join('\n')
     case 'waiting':
-      return [`${command} runs in the Rex tab "${app.tab}" and is not listening on port ${port} after ${WAIT_SECONDS} seconds.`, paneLine(pane)].join('\n')
+      return [`${command} runs in ${where} and is not listening on port ${port} after ${WAIT_SECONDS} seconds.`, paneLine(pane)].join('\n')
     case 'ready': {
       const isLan = (await takenPorts($)).some(listener => listener.port === port && listener.isLan)
       return [
-        `${app.label} runs on port ${port} in the Rex tab "${app.tab}", from ${app.dir}.`,
-        printedUrl(shown) ?? `http://localhost:${port}`,
+        `${app.label} runs on port ${port} in ${where}, from ${app.dir}.`,
+        ...localUrls(shown, port),
         await lanLine($, port, isLan),
         paneLine(pane),
       ].join('\n')
@@ -186,14 +197,23 @@ async function start($: EngineInterface, app: App, own: string, preferred: numbe
   }
 }
 
-async function tryApp($: EngineInterface, arg: string) {
+function askFirst(app: App) {
+  return [
+    `${app.label} is not running from ${app.dir}, and nothing was started.`,
+    'The server of the main checkout is the user\'s own: ask them to start it, or whether you may.',
+    'Once they said yes, call this again with userApproved.',
+  ].join('\n')
+}
+
+async function tryApp($: EngineInterface, arg: string, userApproved: boolean) {
   const own = await $.env.get('REX_BLOCK')
   if (!own) return 'This session is not in a Rex terminal, and dev servers run in Rex tabs. Start the app with Bash instead.'
   const app = await resolveApp($, String(await $.session.cwd()), arg)
   if ('error' in app) return app.error
   const preferred = explicitPort(app.text) ?? devTool(app.text)?.port ?? FALLBACK_PORT
   const running = runningCopy(await tabServers($, own), app, preferred)
-  return running ? runningText($, app, running) : start($, app, own, preferred)
+  if (running) return runningText($, app, running)
+  return userApproved || isWorktree(app.dir) ? start($, app, own, preferred) : askFirst(app)
 }
 
 export const register: Register = on => {
@@ -201,10 +221,16 @@ export const register: Register = on => {
     await $.tool.register({
       name: 'try',
       description: DESCRIPTION,
-      inputSchema: { type: 'object', properties: { app: { type: 'string', description: 'Script or workspace to start; empty for the repo dev script.' } } },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          app: { type: 'string', description: 'Script or workspace to start; empty for the repo dev script.' },
+          userApproved: { type: 'boolean', description: 'the user said yes to starting a server from the main checkout' },
+        },
+      },
       isDeferred: false,
     })
-    await $.command.register({ name: 'try', description: 'Start an app in its own Rex tab and show its local and LAN URLs', argumentHint: '[app]' })
+    await $.command.register({ name: 'try', description: 'Start an app beside your work in Rex and show its local and LAN URLs', argumentHint: '[app]' })
     return next(e)
   })
 
@@ -215,8 +241,9 @@ export const register: Register = on => {
 
   on('tool.call', { tool: TOOL }, async ($, e) => {
     const app = 'app' in e && typeof e.app === 'string' ? e.app : ''
-    return { result: await serial(() => tryApp($, app)) }
+    const userApproved = 'userApproved' in e && e.userApproved === true
+    return { result: await serial(() => tryApp($, app, userApproved)) }
   }).catch(() => ({ deny: 'try failed to start the app' }))
 
-  on('command.run', { command: 'try' }, async ($, e) => ({ text: await serial(() => tryApp($, e.args)) }))
+  on('command.run', { command: 'try' }, async ($, e) => ({ text: await serial(() => tryApp($, e.args, true)) }))
 }

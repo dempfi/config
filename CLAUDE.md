@@ -114,8 +114,10 @@ parse. Changing that means the guard silently stops guarding.
     for and its own words on the work. A read can return only what changed since the last one, and a
     wait blocks on a pane's text or a session going idle, so watching costs no polling turns. A file
     or link opens on the computer the user is sitting at, also when they view the session remotely.
-    A session in a tab with Rex's default name is told to name it before the work starts. Tabs are
-    renamed and marked with a colored circle, so a project's tabs group by color. A session that
+    A session names itself in one or two words before the work starts, and its tab and pane take
+    the name at once; the Claude Code session takes it at the next prompt, the only moment a hook
+    may set it. A name the user gave a session stays, and the tab and pane follow it. Tabs are
+    marked with a colored circle, so a project's tabs group by color. A session that
     needs the user raises a macOS notification through `terminal-notifier`, and clicking it focuses
     the pane.
   - **try** starts an app of the repo in its own Rex tab on a free port and answers with its local
@@ -129,6 +131,12 @@ parse. Changing that means the guard silently stops guarding.
     labels inside, inline in the transcript or pinned to the board.
 
   `claude plugin test .claude/mods/<mod>` runs a mod's tests.
+
+`setup.sh` installs copies, and a copy edited in place drifts from this repository without a trace.
+On a machine that keeps a checkout, `link.sh` replaces the installed `.config/agents` and every
+installed mod this repository tracks with a link into the checkout, so an edit made in place is an
+edit here. A mod that is not installed stays that way, and files only the installed copy held are
+carried into the checkout first.
 
 ### Fish Shell Functions
 

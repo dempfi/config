@@ -1,5 +1,5 @@
 #dest	repo	subpath	name
-shared	vercel-labs/agent-browser	skills/agent-browser	agent-browser
 shared	vercel-labs/skills	skills/find-skills	find-skills
+shared	GoogleChrome/modern-web-guidance	skills/modern-web-guidance	modern-web-guidance
 claude	jaywilburn/refactoring-ui-skill	skills/refactoring-ui	refactoring-ui
 claude	Dimillian/Skills	swiftui-liquid-glass	swiftui-liquid-glass

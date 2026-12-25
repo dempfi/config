@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { Layout } from './column.ts'
 import type { Outcome, Server } from './servers.ts'
 
 type Engine = Parameters<TestBody>[0]
@@ -11,22 +12,24 @@ type World = {
   outside: number[]
   sent: string[]
   opened: { tab: string; cwd: string; focus: string }[]
+  splits: { beside: string; side: string; label: string; cwd: string; focus: string }[]
   closed: string[]
   outcome: Outcome['state']
   screen: string
   bash: string[]
+  layout: Layout
 }
 
 const TRY = 'mcp__try__try'
-const RUNNING: Server = { port: 5173, address: '0.0.0.0', pid: 41, name: 'node', cwd: '/repo/apps/web', tab: 'dev server', pane: 'block:dev' }
+const RUNNING: Server = { port: 5173, address: '0.0.0.0', pid: 41, name: 'node', cwd: '/repo/apps/web', tab: 'dev server', label: '', pane: 'block:dev' }
 
-function world(on: On, env: Record<string, string> = { REX_BLOCK: 'block:own' }): World {
-  const w: World = { files: new Map(), servers: [], outside: [], sent: [], opened: [], closed: [], outcome: 'ready', screen: '', bash: [] }
+function world(on: On, env: Record<string, string> = { REX_BLOCK: 'block:own' }, cwd = '/repo'): World {
+  const w: World = { files: new Map(), servers: [], outside: [], sent: [], opened: [], splits: [], closed: [], outcome: 'ready', screen: '', bash: [], layout: { rect: [0, 0, 1, 1], block_id: 'block:own' } }
   w.files.set('/repo/package.json', JSON.stringify({ name: 'repo', scripts: { dev: 'vite dev' }, workspaces: ['apps/*'] }))
   w.files.set('/repo/apps/api/package.json', JSON.stringify({ name: '@repo/api', scripts: { dev: 'wrangler dev' } }))
 
   mock.env(on, env)
-  on('session.cwd', () => ({ value: '/repo' }))
+  on('session.cwd', () => ({ value: cwd }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__try__${e.name}` } }))
@@ -50,17 +53,25 @@ function world(on: On, env: Record<string, string> = { REX_BLOCK: 'block:own' })
     if (program === 'lsof') return ok([...w.outside, ...w.servers.map(server => server.port)].map(port => `n*:${port}`).join('\n'))
     if (program === 'ipconfig') return ok('192.168.1.20\n')
     if (program !== 'rex') return ok('', 1)
+    const after = (flag: string) => e.argv[e.argv.indexOf(flag) + 1] ?? ''
+    const option = (flag: string) => e.argv.find(arg => arg.startsWith(flag)) ?? ''
     if (verb === 'window') {
-      const after = (flag: string) => e.argv[e.argv.indexOf(flag) + 1] ?? ''
-      w.opened.push({ tab: name ?? '', cwd: after('-c'), focus: e.argv.find(arg => arg.startsWith('--focus')) ?? '' })
+      w.opened.push({ tab: name ?? '', cwd: after('-c'), focus: option('--focus') })
       return ok(JSON.stringify({ window_id: 'window:new', block_ids: ['block:new'] }))
+    }
+    if (verb === 'session') return ok(JSON.stringify({ windows: [{ layers: [{ layout: w.layout, blocks: [{ block_id: 'block:own' }] }] }] }))
+    if (verb === 'split') {
+      w.splits.push({ beside: after('-b'), side: option('--split='), label: after('--label'), cwd: after('-c'), focus: option('--focus') })
+      return ok(JSON.stringify({ block_ids: ['block:new'] }))
     }
     if (verb === 'send') {
       const command = e.argv.at(-1) ?? ''
       w.sent.push(command)
       const port = Number(command.match(/PORT=(\d+)/)?.[1])
       const opened = w.opened.at(-1)
+      const split = w.splits.at(-1)
       if (w.outcome === 'ready' && opened) w.servers.push({ ...RUNNING, port, cwd: opened.cwd, tab: opened.tab, pane: 'block:new' })
+      if (w.outcome === 'ready' && split) w.servers.push({ ...RUNNING, port, cwd: split.cwd, tab: 'lamp', label: split.label, pane: 'block:new' })
       return ok('')
     }
     if (verb === 'send-key') return ok('')
@@ -79,8 +90,8 @@ async function begin($: Engine) {
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
 }
 
-async function tryTool($: Engine, app?: string) {
-  const result = await $.tool.call({ tool: TRY, ...(app ? { app } : {}) })
+async function tryTool($: Engine, app?: string, userApproved = true) {
+  const result = await $.tool.call({ tool: TRY, userApproved, ...(app ? { app } : {}) })
   return 'deny' in result && result.deny !== undefined ? `DENY ${result.deny}` : String(result.result)
 }
 
@@ -128,6 +139,48 @@ test('a copy that had to take another port is found again on the next try', asyn
   expect(again.split('\n')).toContain('http://localhost:5174')
 })
 
+test('the server of a worktree opens at the right of the agent working there and is found again on another port', async ($, on) => {
+  const tree = '/repo/.claude/worktrees/lamp'
+  const w = world(on, { REX_BLOCK: 'block:own' }, tree)
+  w.files.set(`${tree}/package.json`, JSON.stringify({ name: 'repo', scripts: { dev: 'vite dev' } }))
+  w.outside = [5173]
+  await begin($)
+  await tryTool($, undefined, false)
+  expect(w.opened).toEqual([])
+  expect(w.splits).toEqual([{ beside: 'block:own', side: '--split=right', label: 'dev server', cwd: tree, focus: '--focus=false' }])
+  expect((await tryTool($)).split('\n')).toContain('http://localhost:5174')
+  expect(w.splits.length).toBe(1)
+})
+
+test('the server of a worktree goes under the lowest pane already at the right of the agent', async ($, on) => {
+  const tree = '/repo/.claude/worktrees/lamp'
+  const w = world(on, { REX_BLOCK: 'block:own' }, tree)
+  w.files.set(`${tree}/package.json`, JSON.stringify({ name: 'repo', scripts: { dev: 'vite dev' } }))
+  w.layout = {
+    rect: [0, 0, 1, 1],
+    split: {
+      before: { rect: [0, 0, 0.65, 1], block_id: 'block:own' },
+      after: {
+        rect: [0.65, 0, 0.35, 1],
+        split: { before: { rect: [0.65, 0, 0.35, 0.5], block_id: 'block:agents' }, after: { rect: [0.65, 0.5, 0.35, 0.5], block_id: 'block:tests' } },
+      },
+    },
+  }
+  await begin($)
+  await tryTool($, undefined, false)
+  expect(w.splits[0]).toMatchObject({ beside: 'block:tests', side: '--split=below' })
+})
+
+test('in the main checkout nothing starts without the approval of the user, and their running server is used', async ($, on) => {
+  const w = world(on)
+  await begin($)
+  expect(await tryTool($, undefined, false)).toContain('ask')
+  expect(w.opened).toEqual([])
+  w.servers = [RUNNING]
+  expect((await tryTool($, undefined, false)).split('\n')).toContain('http://localhost:5173')
+  expect(w.opened).toEqual([])
+})
+
 test('two tries at once start one copy', async ($, on) => {
   const w = world(on)
   await begin($)
@@ -147,7 +200,9 @@ test('the URL the app printed comes before the port it listens on', async ($, on
   const w = world(on)
   w.screen = 'dev server on http://app.local, logs in /repo/tmp/dev\n'
   await begin($)
-  expect((await tryTool($)).split('\n')).toContain('http://app.local')
+  const reply = (await tryTool($)).split('\n')
+  expect(reply).toContain('http://app.local')
+  expect(reply.indexOf('http://localhost:5173') > reply.indexOf('http://app.local')).toBe(true)
 })
 
 test('an app that dies on start reports its last output and leaves no tab behind', async ($, on) => {

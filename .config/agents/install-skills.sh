@@ -52,4 +52,3 @@ for skill in "$OWN_SKILLS"/*/; do
   echo "  shared/$name (local)"
 done
 
-ln -snf "$SHARED_DIR/agent-browser" "$CLAUDE_DIR/agent-browser"

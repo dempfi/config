@@ -1,4 +1,4 @@
-export type Server = { port: number; address: string; pid: number; name: string; cwd: string; tab: string; pane: string }
+export type Server = { port: number; address: string; pid: number; name: string; cwd: string; tab: string; label: string; pane: string }
 
 export type Outcome = { state: 'ready' | 'exited' | 'waiting' }
 
@@ -20,7 +20,7 @@ for _, session in ipairs(rex.call("session.list").sessions) do
         for _, port in ipairs(reply and reply.ports or {}) do
           local process = processes[port.pid]
           if process and process.cwd then
-            servers[#servers + 1] = { port = port.port, address = port.address, pid = port.pid, name = process.name, cwd = process.cwd, tab = window.label, pane = block.block_id }
+            servers[#servers + 1] = { port = port.port, address = port.address, pid = port.pid, name = process.name, cwd = process.cwd, tab = window.label, label = block.label or "", pane = block.block_id }
           end
         end
       end
@@ -91,9 +91,13 @@ export function runsIn(path: string, dir: string) {
   return path === dir || (path.startsWith(`${dir}/`) && !path.slice(dir.length).includes('/worktrees/'))
 }
 
-export function runningCopy(servers: readonly Server[], app: { dir: string; tab: string }, preferred: number) {
+export function isWorktree(dir: string) {
+  return dir.includes('/worktrees/')
+}
+
+export function runningCopy(servers: readonly Server[], app: { dir: string; name: string }, preferred: number) {
   return servers
-    .filter(server => runsIn(server.cwd, app.dir) && (server.port === preferred || server.tab === app.tab))
+    .filter(server => runsIn(server.cwd, app.dir) && (server.port === preferred || [server.tab, server.label].includes(app.name)))
     .sort((a, b) => Math.abs(a.port - preferred) - Math.abs(b.port - preferred))[0]
 }
 

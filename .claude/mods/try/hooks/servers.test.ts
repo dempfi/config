@@ -48,8 +48,8 @@ test('a git worktree inside a repo is another copy of the project, not part of i
 })
 
 test('the running copy of a stack is the server nearest the port the app asks for', async () => {
-  const at = (port: number, tab: string) => ({ port, address: '*', pid: port, name: 'node', cwd: '/repo', tab, pane: 'block:a' })
-  const app = { dir: '/repo', tab: 'dev server' }
+  const at = (port: number, tab: string) => ({ port, address: '*', pid: port, name: 'node', cwd: '/repo', tab, label: '', pane: 'block:a' })
+  const app = { dir: '/repo', name: 'dev server' }
   expect(runningCopy([at(49526, 'dev server'), at(5174, 'dev server')], app, 5173)?.port).toBe(5174)
   expect(runningCopy([at(5173, 'billing')], app, 5173)?.port).toBe(5173)
   expect(runningCopy([at(9000, 'billing')], app, 5173)).toBeUndefined()
