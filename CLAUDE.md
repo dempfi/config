@@ -180,8 +180,14 @@ Tailscale (setup.sh installs the Mac app), so `ssh homebox` works from anywhere 
 exposed to the internet.
 
 `.config/homebox/install.sh` runs on the server and is safe to re-run: it upgrades the system and
-installs Docker, tmux, git-lfs, build tools, Tailscale, uv, Rust with the `wasm32` target, and
-Claude Code. The first run prints a Tailscale login link; key expiry has to be turned off for the
+installs Docker, tmux, git-lfs, build tools, Tailscale, uv, Rust with the `wasm32` target, Node with
+npm, Claude Code and the command line tools the agent layer calls (fish, gh, ripgrep, ast-grep, direnv,
+rtk). It removes what a headless box on Wi-Fi never uses (snapd, the modem, multipath, iSCSI, VM guest
+and crash-dump services), which also returns the memory the kernel reserves for crash dumps. Swap is
+compressed memory before disk: a zram device one and a half times the size of RAM, capped at a third
+of RAM in real use, so a job that outgrows memory slows down instead of being killed. `/tmp` lives on
+disk, because build caches written there would otherwise take memory from the jobs that wrote them,
+and the CPU is told to prefer performance over idle power. The first run prints a Tailscale login link; key expiry has to be turned off for the
 machine in the Tailscale admin console, or it drops off the tailnet after 180 days with no one at
 a keyboard to sign it back in. Run it from the Mac with `ssh homebox 'bash -s' < .config/homebox/install.sh`.
 
@@ -191,7 +197,10 @@ account cannot share one runner across repos, so each repo gets its own runner u
 `~/runners/<repo>`. Only private repos get one: on a public repo a pull request from a fork could
 run code inside the home network. Each runner is pinned to half the CPU threads, one per physical
 core, because test runners that size their worker pool by CPU count put every worker in one
-process and exhaust the server's memory at full thread count.
+process and exhaust the server's memory at full thread count. Each runner is also held to 70% of
+RAM, with the rest of what a job needs coming from swap, so a job never takes the memory that ssh,
+Tailscale and agent sessions run in. A job that exhausts its swap allowance loses the one process
+that grew, and the runner stays up to take the next job.
 
 ### Key Homebrew Dependencies
 

@@ -21,6 +21,7 @@ echo "$HOME/.local/bin:$HOME/.cargo/bin:$PATH" > .path
 [ -f "/etc/systemd/system/$SERVICE" ] || sudo ./svc.sh install "$USER" >/dev/null
 sudo mkdir -p "/etc/systemd/system/$SERVICE.d"
 printf '[Service]\nCPUAffinity=0-%d\n' "$(( $(nproc) / 2 - 1 ))" | sudo tee "/etc/systemd/system/$SERVICE.d/cpu.conf" >/dev/null
+printf '[Service]\nMemoryMax=70%%\nMemorySwapMax=6G\nOOMPolicy=continue\nRestart=always\nRestartSec=10\n' | sudo tee "/etc/systemd/system/$SERVICE.d/memory.conf" >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl restart "$SERVICE"
 systemctl is-active "$SERVICE"
