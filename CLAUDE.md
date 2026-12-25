@@ -199,6 +199,14 @@ and the CPU is told to prefer performance over idle power. The first run prints 
 machine in the Tailscale admin console, or it drops off the tailnet after 180 days with no one at
 a keyboard to sign it back in. Run it from the Mac with `ssh homebox 'bash -s' < .config/homebox/install.sh`.
 
+The server is also a Rex host: `rex server install ssh://homebox` puts a Rex server on it that starts
+at boot, and `rex -S homebox` or a new session on that host in the app runs work there in tabs
+instead of tmux. `.config/homebox/agents.sh` runs on the Mac and copies the agent layer in use on it
+to the server: the Claude Code rules, hooks, mods, skills, themes and settings, the shared agent
+rules and the Rex key bindings, with the Mac's home path rewritten to the server's. It copies what
+is installed, not what this repository tracks, so rules kept out of the repository travel too. The
+Mac is the source: run it again after a change, and a file edited on the server is overwritten.
+
 `.config/homebox/runner.sh <owner/repo>` runs on the Mac and registers a GitHub Actions runner for
 that repo on the server, as a systemd service labelled with the server's hostname. A personal
 account cannot share one runner across repos, so each repo gets its own runner under
