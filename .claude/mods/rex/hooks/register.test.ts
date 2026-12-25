@@ -1,5 +1,6 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { Layout } from './rex.ts'
 
 type Engine = Parameters<TestBody>[0]
 type On = Parameters<TestBody>[1]
@@ -21,14 +22,14 @@ const VIEW = {
   })),
 }
 
-type Rex = { tab?: string; transport?: string; report?: { state: string; kind?: string; msg?: string } }
+type Rex = { tab?: string; named?: string; transport?: string; report?: { state: string; kind?: string; msg?: string } }
 
 const RECORDS = [
   { pid: 10, sessionId: 'me', name: 'Mine' },
   { pid: 11, sessionId: 'w', name: 'Worker', status: 'idle' },
 ]
 
-function world(on: On, screen: string, { tab = 'mine', transport = 'unix', report }: Rex = {}) {
+function world(on: On, screen: string, { tab = 'mine', named, transport = 'unix', report }: Rex = {}) {
   const view = { ...VIEW, windows: VIEW.windows.map((window, index) => (index === 0 ? { ...window, label: tab } : window)) }
   const client = { client_id: 'client:app', info: { kind: 'app' }, principal: { transport }, session_ids: [SESSION] }
   const sent: string[] = []
@@ -56,7 +57,9 @@ function world(on: On, screen: string, { tab = 'mine', transport = 'unix', repor
   on('fs.list', () => ({
     value: RECORDS.map(record => ({ name: `${record.pid}.json`, kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false })),
   }))
-  on('fs.read', (_, e) => ({ value: JSON.stringify(RECORDS.find(record => e.path.endsWith(`/${record.pid}.json`))) }))
+  on('fs.read', (_, e) => ({
+    value: JSON.stringify({ ...RECORDS.find(record => e.path.endsWith(`/${record.pid}.json`)), nameSource: named }),
+  }))
   on('process.run', (_, e) => ({
     value: { exitCode: 0, stdout: answer(e.argv), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
@@ -125,11 +128,39 @@ test('a file opens on the computer of a user who views the session remotely', as
 
 const PROMPT = { prompt: 'fix the invoices' } as Parameters<Engine['classic']['UserPromptSubmit']>[0]
 
-test('a prompt in a tab with its default name tells the session to name it', async ($, on) => {
+test('a prompt in a tab with its default name tells the session to name itself', async ($, on) => {
   on('classic.UserPromptSubmit', () => ({}))
   world(on, '', { tab: 'Window 00000001' })
   const told = await $.classic.UserPromptSubmit(PROMPT)
-  expect(told.additionalContext?.join()).toContain('rex window rename')
+  expect(told.additionalContext?.join()).toContain('mcp__rex__name')
+})
+
+test('a session that names itself names its tab and pane', async ($, on) => {
+  const sent = world(on, '', { tab: 'Window 00000001' })
+  const ran = await call($, 'name', { name: 'billing' })
+  expect(ran.result).toContain('Billing')
+  expect(sent).toEqual(['rex window rename -s block:mine window:00000001 Billing', 'rex block rename -s block:mine block:mine Billing'])
+})
+
+test('a new name keeps the color of the tab', async ($, on) => {
+  const sent = world(on, '', { tab: '🔵 billing' })
+  await call($, 'name', { name: 'paper draft' })
+  expect(sent[0]).toBe('rex window rename -s block:mine window:00000001 🔵 Paper draft')
+})
+
+test('a name the user gave the session stays', async ($, on) => {
+  const sent = world(on, '', { tab: 'Mine', named: 'user' })
+  const ran = await call($, 'name', { name: 'billing' })
+  expect(ran.deny).toContain('Mine')
+  expect(sent).toEqual([])
+})
+
+test('the tab and pane take the name the user gave the session', async ($, on) => {
+  on('classic.UserPromptSubmit', () => ({}))
+  const sent = world(on, '', { tab: 'billing', named: 'user' })
+  const told = await $.classic.UserPromptSubmit(PROMPT)
+  expect(told.sessionTitle).toBe(undefined)
+  expect(sent).toEqual(['rex window rename -s block:mine window:00000001 Mine', 'rex block rename -s block:mine block:mine Mine'])
 })
 
 test('a named tab is left alone', async ($, on) => {
@@ -137,6 +168,166 @@ test('a named tab is left alone', async ($, on) => {
   world(on, '', { tab: 'billing' })
   const told = await $.classic.UserPromptSubmit(PROMPT)
   expect(told.additionalContext).toBe(undefined)
+})
+
+test('the session takes the name of its tab', async ($, on) => {
+  on('classic.UserPromptSubmit', () => ({}))
+  world(on, '', { tab: 'billing' })
+  const told = await $.classic.UserPromptSubmit(PROMPT)
+  expect(told.sessionTitle).toBe('billing')
+})
+
+test('the session name leaves out the color of the tab', async ($, on) => {
+  on('classic.UserPromptSubmit', () => ({}))
+  world(on, '', { tab: '🔵 billing' })
+  const told = await $.classic.UserPromptSubmit(PROMPT)
+  expect(told.sessionTitle).toBe('billing')
+})
+
+test('a tab with its default name gives the session no name', async ($, on) => {
+  on('classic.UserPromptSubmit', () => ({}))
+  world(on, '', { tab: 'Window 00000001' })
+  const told = await $.classic.UserPromptSubmit(PROMPT)
+  expect(told.sessionTitle).toBe(undefined)
+})
+
+const MINUTE = 60_000
+let opened = 0
+
+function columnLayout([first, ...rest]: string[], y = 0): Layout {
+  const height = 1 - y
+  const top: Layout = { rect: [0.65, y, 0.35, rest.length ? height / 2 : height], block_id: first ?? '' }
+  return rest.length ? { rect: [0.65, y, 0.35, height], split: { before: top, after: columnLayout(rest, y + height / 2) } } : top
+}
+
+function tabLayout(column: string[]): Layout {
+  return column.length
+    ? { rect: [0, 0, 1, 1], split: { before: { rect: [0, 0, 0.65, 1], block_id: 'block:mine' }, after: columnLayout(column) } }
+    : { rect: [0, 0, 1, 1], block_id: 'block:mine' }
+}
+
+function helperWorld(on: On, env: Record<string, string> = { REX_BLOCK: 'block:mine' }, beside: string[] = []) {
+  const clock = mock.clock(on)
+  const outputs = new Map<string, string>()
+  const panes: { id: string; argv: readonly string[] }[] = []
+  const closed: string[] = []
+  const answer = (argv: readonly string[]) => {
+    const line = argv.join(' ')
+    if (argv[0] === 'tail') return outputs.get(argv.at(-1) ?? '') ?? ''
+    if (line.endsWith(' process')) return JSON.stringify({ foreground: { pid: 10, cwd: '/x/app' } })
+    if (line.includes('session inspect')) {
+      const column = [...beside, ...panes.map(pane => pane.id)]
+      const blocks = ['block:mine', ...column].map(block_id => ({ block_id, creator_name: TERMINAL }))
+      return JSON.stringify({ ...VIEW, windows: [{ ...VIEW.windows[0], layers: [{ layout: tabLayout(column), blocks }] }] })
+    }
+    if (line.includes(' split ')) {
+      const id = `block:helper${++opened}`
+      panes.push({ id, argv })
+      return JSON.stringify({ block_ids: [id] })
+    }
+    if (line.includes('block close')) {
+      const id = argv.at(-1) ?? ''
+      closed.push(id)
+      panes.splice(panes.findIndex(pane => pane.id === id), 1)
+    }
+    return ''
+  }
+  mock.env(on, { HOME, ...env })
+  on('session.id', () => ({ value: 'me' }))
+  on('session.info', () => ({ value: { transcriptPath: '/x/me.jsonl' } as never }))
+  on('fs.list', () => ({ value: [{ name: '10.json', kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false }] }))
+  on('fs.read', () => ({ value: JSON.stringify(RECORDS[0]) }))
+  on('process.run', (_, e) => ({
+    value: { exitCode: 0, stdout: answer(e.argv), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
+  on('tool.call', { tool: 'Bash' }, (_, e) => ({
+    result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1', backgroundOutputPath: `/x/${e.description}.output` },
+  }))
+  on('agent.spawn', () => ({ model: 'sonnet', agentId: 'a1' }))
+  return { clock, outputs, panes, closed }
+}
+
+function launch($: Engine, command: string, description: string) {
+  return $.tool.call({ tool: 'Bash', command, description, run_in_background: true })
+}
+
+function spawn($: Engine) {
+  return $.agent.spawn({ tool_use_id: 't1', prompt: 'look', description: 'Look', subagentType: 'Explore' } as Parameters<Engine['agent']['spawn']>[0])
+}
+
+test('a command still running after a minute shows its output beside the agent, without taking the focus', async ($, on) => {
+  const { clock, outputs, panes } = helperWorld(on)
+  await launch($, 'npm test', 'suite')
+  outputs.set('/x/suite.output', '12 pass\n')
+  await clock.advance(MINUTE - 1)
+  expect(panes).toEqual([])
+  await clock.advance(1)
+  expect(panes.length).toBe(1)
+  const line = panes[0]?.argv.join(' ')
+  expect(line).toContain('-b block:mine --split=right')
+  expect(line).toContain('--label tests --focus=false')
+  expect(line).toContain('/x/suite.output')
+})
+
+test('a command that ended within a minute opens nothing', async ($, on) => {
+  const { clock, outputs, panes } = helperWorld(on)
+  await launch($, 'npm test', 'suite')
+  outputs.set('/x/suite.output', '12 pass\n\n[exited with code 0]\n')
+  await clock.advance(5 * MINUTE)
+  expect(panes).toEqual([])
+})
+
+test('a silent command opens its pane once it prints', async ($, on) => {
+  const { clock, outputs, panes } = helperWorld(on)
+  await launch($, 'npm run build', 'bundle')
+  await clock.advance(2 * MINUTE)
+  expect(panes).toEqual([])
+  outputs.set('/x/bundle.output', 'bundling\n')
+  await clock.advance(MINUTE)
+  expect(panes.length).toBe(1)
+})
+
+test('subagents started together share one pane, and a long command goes below it', async ($, on) => {
+  const { clock, outputs, panes } = helperWorld(on)
+  await Promise.all([spawn($), spawn($)])
+  await clock.settle()
+  expect(panes.length).toBe(1)
+  expect(panes[0]?.argv.join(' ')).toContain('/x/me/subagents')
+  await launch($, 'npm test', 'suite')
+  outputs.set('/x/suite.output', '12 pass\n')
+  await clock.advance(MINUTE)
+  expect(panes[1]?.argv.join(' ')).toContain(`-b ${panes[0]?.id} --split=below`)
+})
+
+test('subagents join the column a dev server already stands in', async ($, on) => {
+  const { clock, panes } = helperWorld(on, { REX_BLOCK: 'block:mine' }, ['block:server'])
+  await spawn($)
+  await clock.settle()
+  expect(panes[0]?.argv.join(' ')).toContain('-b block:server --split=below')
+})
+
+test('a failed run gives its place to the next long command',async ($, on) => {
+  const { clock, outputs, panes, closed } = helperWorld(on)
+  await launch($, 'npm test', 'first')
+  outputs.set('/x/first.output', 'boom\n')
+  await clock.advance(MINUTE)
+  const failed = panes[0]?.id
+  outputs.set('/x/first.output', 'boom\n\n[exited with code 1]\n')
+  await launch($, 'npm test', 'second')
+  outputs.set('/x/second.output', 'going\n')
+  await clock.advance(MINUTE)
+  expect(closed).toEqual([failed])
+  expect(panes.length).toBe(1)
+  expect(panes[0]?.argv.join(' ')).toContain('-b block:mine --split=right')
+})
+
+test('outside Rex no pane opens', async ($, on) => {
+  const { clock, outputs, panes } = helperWorld(on, {})
+  await spawn($)
+  await launch($, 'npm test', 'suite')
+  outputs.set('/x/suite.output', '12 pass\n')
+  await clock.advance(MINUTE)
+  expect(panes).toEqual([])
 })
 
 test('an opened tab runs its command and answers with the new pane', async ($, on) => {

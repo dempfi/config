@@ -32,6 +32,7 @@ export type SessionRecord = {
   pid: number
   sessionId: string
   name?: string
+  nameSource?: string
   status?: string
   kind?: string
 }
@@ -210,6 +211,19 @@ export function tabTitle(title: string | undefined, color: TabColor | undefined)
   const text = title?.trim() ?? ''
   const marker = color ? TAB_COLORS[color] : ''
   return [marker, text].filter(Boolean).join(' ')
+}
+
+export function tabName(label: string) {
+  const marker = Object.values(TAB_COLORS).find(one => label.startsWith(`${one} `))
+  return marker ? label.slice(marker.length + 1) : label
+}
+
+export function capitalized(name: string) {
+  return name.slice(0, 1).toUpperCase() + name.slice(1)
+}
+
+export function renamed(label: string, name: string) {
+  return label.slice(0, label.length - tabName(label).length) + name
 }
 
 export function headline(pane: Pane) {

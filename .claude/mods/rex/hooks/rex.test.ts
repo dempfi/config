@@ -14,7 +14,7 @@ const VIEW: View = {
       window_id: 'window:01a2-7bf87995',
       label: 'Window 7bf87995',
       focused_block_id: 'block:a',
-      layers: [{ blocks: [{ block_id: 'block:a', creator_name: TERMINAL, owner: 'client:app' }] }],
+      layers: [{ layout: { rect: [0, 0, 1, 1], block_id: 'block:a' }, blocks: [{ block_id: 'block:a', creator_name: TERMINAL, owner: 'client:app' }] }],
     },
     {
       window_id: 'window:2',
@@ -22,12 +22,16 @@ const VIEW: View = {
       focused_block_id: 'block:c',
       layers: [
         {
+          layout: {
+            rect: [0, 0, 1, 1],
+            split: { before: { rect: [0, 0, 1, 0.7], block_id: 'block:b' }, after: { rect: [0, 0.7, 1, 0.3], block_id: 'block:c' } },
+          },
           blocks: [
             { block_id: 'block:b', creator_name: TERMINAL },
             { block_id: 'block:c', creator_name: TERMINAL },
           ],
         },
-        { blocks: [{ block_id: 'block:d', creator_name: 'com.example.viewer' }] },
+        { layout: { rect: [0.5, 0, 0.5, 1], block_id: 'block:d' }, blocks: [{ block_id: 'block:d', creator_name: 'com.example.viewer' }] },
       ],
     },
   ],

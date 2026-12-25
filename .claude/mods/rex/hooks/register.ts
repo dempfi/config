@@ -1,4 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
+import { type Helper, endingOf, helperCommand, runLabel, spareRun } from './helpers.ts'
 import {
   type Pane,
   type PlacedPane,
@@ -14,11 +15,14 @@ import {
   rootReport,
   showsPermissionDialog,
   TAB_COLORS,
+  capitalized,
   clean,
   isTabColor,
   matcher,
   needsTheUser,
   notification,
+  renamed,
+  tabName,
   tabTitle,
   tail,
   unseen,
@@ -29,8 +33,10 @@ import {
   PLACES,
   type View,
   WAIT_UNTIL_RESTED,
+  type Window,
   appSessions,
   chord,
+  columnFoot,
   isPlace,
   isShownRemotely,
   isUnnamed,
@@ -48,11 +54,18 @@ const TEXT_POLL = '5'
 const WAIT_DEFAULT = 120
 const WAIT_MAX = 590
 const WAIT_GRACE = 10
-const NAME_THE_TAB =
-  "This Rex tab still has its default name. Your first action on this request, even a short question, is a Bash call that names the tab and pane after its subject in one or two words, e.g. for invoice work: rex window rename 'billing' && rex block rename 'billing'. Do not mention it in your reply. Only a request with no subject, such as a greeting, waits for the next one."
+const NAME_THE_SESSION =
+  'This session has no name of its own yet. Your first action on this request, even a short question, is a mcp__rex__name call that names it after its subject in one or two words, e.g. Billing for invoice work. Do not mention it in your reply. Only a request with no subject, such as a greeting, waits for the next one.'
 const DIALOG_MARK = '[permission dialog on screen]'
 
+const LONG_RUN_MS = 60_000
+
+type Run = { command: string; title: string; output: string }
+type OwnPane = { at: Anchor; window: Window; session: SessionRecord }
+
 const lastRead = new Map<string, string>()
+let helpers: Helper[] = []
+let opening: Promise<unknown> = Promise.resolve()
 
 const PANE = { type: 'string', description: 'tty (ttys002), Claude session name, or pane id' }
 
@@ -140,6 +153,13 @@ const TOOLS = [
       },
       required: ['where'],
     },
+  },
+  {
+    name: 'name',
+    description:
+      'Names this session after its subject in one or two words (Billing, Paper draft). Its Rex tab and pane take the name at once. Call it again when the work moves to a different subject.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    isDeferred: false,
   },
   {
     name: 'tab',
@@ -344,22 +364,92 @@ async function isOnAnotherComputer($: EngineInterface, own: Anchor) {
   return isShownRemotely(view, own.block, clients)
 }
 
-async function needsTabName($: EngineInterface) {
+async function ownPane($: EngineInterface) {
   const block = await $.env.get('REX_BLOCK')
-  if (!block) return false
-  const own = { session: block, block }
+  if (!block) return undefined
+  const at = { session: block, block }
   const [view, { foreground }, sessions, id] = await Promise.all([
-    ownView($, own),
-    foregroundOf($, own),
+    ownView($, at),
+    foregroundOf($, at),
     sessionRecords($),
     $.session.id(),
   ])
   const window = windowOf(view, block)
-  const isInFront = sessions.some(session => session.sessionId === String(id) && session.pid === foreground?.pid)
-  return isInFront && window !== undefined && isUnnamed(window)
+  const self = sessions.find(session => session.sessionId === String(id) && session.pid === foreground?.pid)
+  return window && self ? { at, window, session: self } : undefined
+}
+
+function inTurn(work: () => Promise<void>) {
+  opening = opening.then(work).catch(() => undefined)
+  return opening
+}
+
+async function endingAt($: EngineInterface, output: string) {
+  const end = (await $.process.run(['tail', '-c', '200', output])).stdout
+  return { ending: endingOf(end), hasPrinted: end.trim() !== '' }
+}
+
+async function placeHelper($: EngineInterface, own: OwnPane, label: string, view: string[], output?: string) {
+  const command = ['node', `${$.plugin.root}/views/${view[0]}`, ...view.slice(1), String(own.session.pid)]
+  const split = helperCommand(own.at, columnFoot(own.window, own.at.block), label)
+  const { block_ids: [pane] } = await rexJson<{ block_ids: [string] }>($, [...split, '--', ...command])
+  helpers.push({ pane, output })
+}
+
+async function ownPaneWithHelpers($: EngineInterface) {
+  const own = await ownPane($)
+  const present = new Set(own?.window.layers.flatMap(layer => layer.blocks.map(block => block.block_id)))
+  helpers = helpers.filter(helper => present.has(helper.pane))
+  return own
+}
+
+async function showAgents($: EngineInterface) {
+  const own = await ownPaneWithHelpers($)
+  if (!own || helpers.some(helper => helper.output === undefined)) return
+  const { transcriptPath } = await $.session.info()
+  await placeHelper($, own, 'agents', ['agents.ts', `${transcriptPath.replace(/\.jsonl$/, '')}/subagents`])
+}
+
+async function showRun($: EngineInterface, run: Run) {
+  const own = await ownPaneWithHelpers($)
+  if (!own) return
+  const outputs = helpers.flatMap(({ output }) => output ?? [])
+  const endings = await Promise.all(outputs.map(async output => [output, (await endingAt($, output)).ending] as const))
+  const spare = spareRun(helpers, new Map(endings))
+  if (spare) await rex($, ['block', 'close', '-s', own.at.session, spare.pane])
+  const cleared = spare ? await ownPaneWithHelpers($) : own
+  if (!cleared) return
+  await placeHelper($, cleared, runLabel(run.command), ['run.ts', run.output, run.title], run.output)
+}
+
+function watch($: EngineInterface, run: Run) {
+  $.clock.after(LONG_RUN_MS, async () => {
+    const { ending, hasPrinted } = await endingAt($, run.output)
+    if (ending !== 'running') return
+    if (hasPrinted) await inTurn(() => showRun($, run))
+    else watch($, run)
+  })
+}
+
+async function label($: EngineInterface, own: OwnPane, name: string) {
+  await rex($, ['window', 'rename', '-s', own.at.session, own.window.window_id, renamed(own.window.label, name)])
+  await rex($, ['block', 'rename', '-s', own.at.session, own.at.block, name])
+}
+
+async function nameSession($: EngineInterface, name: string) {
+  const own = await ownPane($)
+  if (!own) return reply('This session runs outside Rex.', true)
+  if (own.session.nameSource === 'user') return reply(`The user named this session ${own.session.name}; that name stays.`, true)
+  await label($, own, name)
+  return reply(`Named ${name}.`)
 }
 
 async function serve($: EngineInterface, name: string, args: Record<string, unknown>) {
+  if (name === 'name') {
+    const chosen = text(args.name)?.trim()
+    return chosen ? nameSession($, capitalized(chosen)) : reply('name needs a name', true)
+  }
+
   if (name === 'show') {
     const target = text(args.target)
     return target ? show($, target) : reply('show needs a target', true)
@@ -481,13 +571,32 @@ export const register: Register = on => {
 
   on('classic.UserPromptSubmit', async ($, e, next) => {
     const result = await next(e)
-    if (!(await needsTabName($).catch(() => false))) return result
-    return { ...result, additionalContext: [...(result.additionalContext ?? []), NAME_THE_TAB] }
+    const own = await ownPane($).catch(() => undefined)
+    if (!own) return result
+    if (own.session.nameSource === 'user' && own.session.name) {
+      if (tabName(own.window.label) !== own.session.name) await label($, own, own.session.name)
+      return result
+    }
+    if (!isUnnamed(own.window)) return { ...result, sessionTitle: tabName(own.window.label) }
+    return { ...result, additionalContext: [...(result.additionalContext ?? []), NAME_THE_SESSION] }
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
     await registerTools($)
     return next(e)
+  })
+
+  on('agent.spawn', async ($, e, next) => {
+    const started = await next(e)
+    if (started.agentId && (await $.env.get('REX_BLOCK'))) void inTurn(() => showAgents($))
+    return started
+  })
+
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ran = await next(e)
+    const output = (ran.result as { backgroundOutputPath?: string } | undefined)?.backgroundOutputPath
+    if (output && (await $.env.get('REX_BLOCK'))) watch($, { command: e.command, title: e.description ?? e.command, output })
+    return ran
   })
 
   on('tool.call', { tool: /^mcp__rex__/ }, async ($, e) => {
@@ -497,6 +606,7 @@ export const register: Register = on => {
 
   on('tool.check', async ($, e, next) => {
     if (READ_ONLY.has(e.tool)) return { decision: 'allow', reason: 'Reading Rex panes changes nothing.' }
+    if (e.tool === TOOL('name')) return { decision: 'allow', reason: 'A session names itself.' }
     return next(e)
   }).catch(($, e, next) => next(e))
 }
