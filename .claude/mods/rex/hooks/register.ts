@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { type Helper, endingOf, helperCommand, runLabel, spareRun } from './helpers.ts'
+import { helperCommand } from './helpers.ts'
 import {
   type Pane,
   type PlacedPane,
@@ -58,13 +58,10 @@ const NAME_THE_SESSION =
   'This session has no name of its own yet. Your first action on this request, even a short question, is a mcp__rex__name call that names it after its subject in one or two words, e.g. Billing for invoice work. Do not mention it in your reply. Only a request with no subject, such as a greeting, waits for the next one.'
 const DIALOG_MARK = '[permission dialog on screen]'
 
-const LONG_RUN_MS = 60_000
-
-type Run = { command: string; title: string; output: string }
 type OwnPane = { at: Anchor; window: Window; session: SessionRecord }
 
 const lastRead = new Map<string, string>()
-let helpers: Helper[] = []
+let agentsPane: string | undefined
 let opening: Promise<unknown> = Promise.resolve()
 
 const PANE = { type: 'string', description: 'tty (ttys002), Claude session name, or pane id' }
@@ -384,51 +381,16 @@ function inTurn(work: () => Promise<void>) {
   return opening
 }
 
-async function endingAt($: EngineInterface, output: string) {
-  const end = (await $.process.run(['tail', '-c', '200', output])).stdout
-  return { ending: endingOf(end), hasPrinted: end.trim() !== '' }
-}
-
-async function placeHelper($: EngineInterface, own: OwnPane, label: string, view: string[], output?: string) {
-  const command = ['node', `${$.plugin.root}/views/${view[0]}`, ...view.slice(1), String(own.session.pid)]
-  const split = helperCommand(own.at, columnFoot(own.window, own.at.block), label)
-  const { block_ids: [pane] } = await rexJson<{ block_ids: [string] }>($, [...split, '--', ...command])
-  helpers.push({ pane, output })
-}
-
-async function ownPaneWithHelpers($: EngineInterface) {
-  const own = await ownPane($)
-  const present = new Set(own?.window.layers.flatMap(layer => layer.blocks.map(block => block.block_id)))
-  helpers = helpers.filter(helper => present.has(helper.pane))
-  return own
-}
-
 async function showAgents($: EngineInterface) {
-  const own = await ownPaneWithHelpers($)
-  if (!own || helpers.some(helper => helper.output === undefined)) return
-  const { transcriptPath } = await $.session.info()
-  await placeHelper($, own, 'agents', ['agents.ts', `${transcriptPath.replace(/\.jsonl$/, '')}/subagents`])
-}
-
-async function showRun($: EngineInterface, run: Run) {
-  const own = await ownPaneWithHelpers($)
+  const own = await ownPane($)
   if (!own) return
-  const outputs = helpers.flatMap(({ output }) => output ?? [])
-  const endings = await Promise.all(outputs.map(async output => [output, (await endingAt($, output)).ending] as const))
-  const spare = spareRun(helpers, new Map(endings))
-  if (spare) await rex($, ['block', 'close', '-s', own.at.session, spare.pane])
-  const cleared = spare ? await ownPaneWithHelpers($) : own
-  if (!cleared) return
-  await placeHelper($, cleared, runLabel(run.command), ['run.ts', run.output, run.title], run.output)
-}
-
-function watch($: EngineInterface, run: Run) {
-  $.clock.after(LONG_RUN_MS, async () => {
-    const { ending, hasPrinted } = await endingAt($, run.output)
-    if (ending !== 'running') return
-    if (hasPrinted) await inTurn(() => showRun($, run))
-    else watch($, run)
-  })
+  const present = own.window.layers.flatMap(layer => layer.blocks.map(block => block.block_id))
+  if (agentsPane !== undefined && present.includes(agentsPane)) return
+  const { transcriptPath } = await $.session.info()
+  const view = ['node', `${$.plugin.root}/views/agents.ts`, `${transcriptPath.replace(/\.jsonl$/, '')}/subagents`, String(own.session.pid)]
+  const split = helperCommand(own.at, columnFoot(own.window, own.at.block), 'Agents')
+  const { block_ids: [pane] } = await rexJson<{ block_ids: [string] }>($, [...split, '--', ...view])
+  agentsPane = pane
 }
 
 async function label($: EngineInterface, own: OwnPane, name: string) {
@@ -590,13 +552,6 @@ export const register: Register = on => {
     const started = await next(e)
     if (started.agentId && (await $.env.get('REX_BLOCK'))) void inTurn(() => showAgents($))
     return started
-  })
-
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const ran = await next(e)
-    const output = (ran.result as { backgroundOutputPath?: string } | undefined)?.backgroundOutputPath
-    if (output && (await $.env.get('REX_BLOCK'))) watch($, { command: e.command, title: e.description ?? e.command, output })
-    return ran
   })
 
   on('tool.call', { tool: /^mcp__rex__/ }, async ($, e) => {

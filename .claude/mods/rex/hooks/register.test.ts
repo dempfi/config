@@ -191,7 +191,6 @@ test('a tab with its default name gives the session no name', async ($, on) => {
   expect(told.sessionTitle).toBe(undefined)
 })
 
-const MINUTE = 60_000
 let opened = 0
 
 function columnLayout([first, ...rest]: string[], y = 0): Layout {
@@ -208,12 +207,9 @@ function tabLayout(column: string[]): Layout {
 
 function helperWorld(on: On, env: Record<string, string> = { REX_BLOCK: 'block:mine' }, beside: string[] = []) {
   const clock = mock.clock(on)
-  const outputs = new Map<string, string>()
   const panes: { id: string; argv: readonly string[] }[] = []
-  const closed: string[] = []
   const answer = (argv: readonly string[]) => {
     const line = argv.join(' ')
-    if (argv[0] === 'tail') return outputs.get(argv.at(-1) ?? '') ?? ''
     if (line.endsWith(' process')) return JSON.stringify({ foreground: { pid: 10, cwd: '/x/app' } })
     if (line.includes('session inspect')) {
       const column = [...beside, ...panes.map(pane => pane.id)]
@@ -225,11 +221,6 @@ function helperWorld(on: On, env: Record<string, string> = { REX_BLOCK: 'block:m
       panes.push({ id, argv })
       return JSON.stringify({ block_ids: [id] })
     }
-    if (line.includes('block close')) {
-      const id = argv.at(-1) ?? ''
-      closed.push(id)
-      panes.splice(panes.findIndex(pane => pane.id === id), 1)
-    }
     return ''
   }
   mock.env(on, { HOME, ...env })
@@ -240,63 +231,23 @@ function helperWorld(on: On, env: Record<string, string> = { REX_BLOCK: 'block:m
   on('process.run', (_, e) => ({
     value: { exitCode: 0, stdout: answer(e.argv), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
-  on('tool.call', { tool: 'Bash' }, (_, e) => ({
-    result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1', backgroundOutputPath: `/x/${e.description}.output` },
-  }))
   on('agent.spawn', () => ({ model: 'sonnet', agentId: 'a1' }))
-  return { clock, outputs, panes, closed }
-}
-
-function launch($: Engine, command: string, description: string) {
-  return $.tool.call({ tool: 'Bash', command, description, run_in_background: true })
+  return { clock, panes }
 }
 
 function spawn($: Engine) {
   return $.agent.spawn({ tool_use_id: 't1', prompt: 'look', description: 'Look', subagentType: 'Explore' } as Parameters<Engine['agent']['spawn']>[0])
 }
 
-test('a command still running after a minute shows its output beside the agent, without taking the focus', async ($, on) => {
-  const { clock, outputs, panes } = helperWorld(on)
-  await launch($, 'npm test', 'suite')
-  outputs.set('/x/suite.output', '12 pass\n')
-  await clock.advance(MINUTE - 1)
-  expect(panes).toEqual([])
-  await clock.advance(1)
-  expect(panes.length).toBe(1)
-  const line = panes[0]?.argv.join(' ')
-  expect(line).toContain('-b block:mine --split=right')
-  expect(line).toContain('--label tests --focus=false')
-  expect(line).toContain('/x/suite.output')
-})
-
-test('a command that ended within a minute opens nothing', async ($, on) => {
-  const { clock, outputs, panes } = helperWorld(on)
-  await launch($, 'npm test', 'suite')
-  outputs.set('/x/suite.output', '12 pass\n\n[exited with code 0]\n')
-  await clock.advance(5 * MINUTE)
-  expect(panes).toEqual([])
-})
-
-test('a silent command opens its pane once it prints', async ($, on) => {
-  const { clock, outputs, panes } = helperWorld(on)
-  await launch($, 'npm run build', 'bundle')
-  await clock.advance(2 * MINUTE)
-  expect(panes).toEqual([])
-  outputs.set('/x/bundle.output', 'bundling\n')
-  await clock.advance(MINUTE)
-  expect(panes.length).toBe(1)
-})
-
-test('subagents started together share one pane, and a long command goes below it', async ($, on) => {
-  const { clock, outputs, panes } = helperWorld(on)
+test('subagents started together share one pane beside the agent, without taking the focus', async ($, on) => {
+  const { clock, panes } = helperWorld(on)
   await Promise.all([spawn($), spawn($)])
   await clock.settle()
   expect(panes.length).toBe(1)
-  expect(panes[0]?.argv.join(' ')).toContain('/x/me/subagents')
-  await launch($, 'npm test', 'suite')
-  outputs.set('/x/suite.output', '12 pass\n')
-  await clock.advance(MINUTE)
-  expect(panes[1]?.argv.join(' ')).toContain(`-b ${panes[0]?.id} --split=below`)
+  const line = panes[0]?.argv.join(' ')
+  expect(line).toContain('-b block:mine --split=right')
+  expect(line).toContain('--label Agents --focus=false')
+  expect(line).toContain('/x/me/subagents')
 })
 
 test('subagents join the column a dev server already stands in', async ($, on) => {
@@ -306,27 +257,10 @@ test('subagents join the column a dev server already stands in', async ($, on) =
   expect(panes[0]?.argv.join(' ')).toContain('-b block:server --split=below')
 })
 
-test('a failed run gives its place to the next long command',async ($, on) => {
-  const { clock, outputs, panes, closed } = helperWorld(on)
-  await launch($, 'npm test', 'first')
-  outputs.set('/x/first.output', 'boom\n')
-  await clock.advance(MINUTE)
-  const failed = panes[0]?.id
-  outputs.set('/x/first.output', 'boom\n\n[exited with code 1]\n')
-  await launch($, 'npm test', 'second')
-  outputs.set('/x/second.output', 'going\n')
-  await clock.advance(MINUTE)
-  expect(closed).toEqual([failed])
-  expect(panes.length).toBe(1)
-  expect(panes[0]?.argv.join(' ')).toContain('-b block:mine --split=right')
-})
-
 test('outside Rex no pane opens', async ($, on) => {
-  const { clock, outputs, panes } = helperWorld(on, {})
+  const { clock, panes } = helperWorld(on, {})
   await spawn($)
-  await launch($, 'npm test', 'suite')
-  outputs.set('/x/suite.output', '12 pass\n')
-  await clock.advance(MINUTE)
+  await clock.settle()
   expect(panes).toEqual([])
 })
 
