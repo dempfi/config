@@ -1,6 +1,5 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import type { Layout } from './rex.ts'
 
 type Engine = Parameters<TestBody>[0]
 type On = Parameters<TestBody>[1]
@@ -189,79 +188,6 @@ test('a tab with its default name gives the session no name', async ($, on) => {
   world(on, '', { tab: 'Window 00000001' })
   const told = await $.classic.UserPromptSubmit(PROMPT)
   expect(told.sessionTitle).toBe(undefined)
-})
-
-let opened = 0
-
-function columnLayout([first, ...rest]: string[], y = 0): Layout {
-  const height = 1 - y
-  const top: Layout = { rect: [0.65, y, 0.35, rest.length ? height / 2 : height], block_id: first ?? '' }
-  return rest.length ? { rect: [0.65, y, 0.35, height], split: { before: top, after: columnLayout(rest, y + height / 2) } } : top
-}
-
-function tabLayout(column: string[]): Layout {
-  return column.length
-    ? { rect: [0, 0, 1, 1], split: { before: { rect: [0, 0, 0.65, 1], block_id: 'block:mine' }, after: columnLayout(column) } }
-    : { rect: [0, 0, 1, 1], block_id: 'block:mine' }
-}
-
-function helperWorld(on: On, env: Record<string, string> = { REX_BLOCK: 'block:mine' }, beside: string[] = []) {
-  const clock = mock.clock(on)
-  const panes: { id: string; argv: readonly string[] }[] = []
-  const answer = (argv: readonly string[]) => {
-    const line = argv.join(' ')
-    if (line.endsWith(' process')) return JSON.stringify({ foreground: { pid: 10, cwd: '/x/app' } })
-    if (line.includes('session inspect')) {
-      const column = [...beside, ...panes.map(pane => pane.id)]
-      const blocks = ['block:mine', ...column].map(block_id => ({ block_id, creator_name: TERMINAL }))
-      return JSON.stringify({ ...VIEW, windows: [{ ...VIEW.windows[0], layers: [{ layout: tabLayout(column), blocks }] }] })
-    }
-    if (line.includes(' split ')) {
-      const id = `block:helper${++opened}`
-      panes.push({ id, argv })
-      return JSON.stringify({ block_ids: [id] })
-    }
-    return ''
-  }
-  mock.env(on, { HOME, ...env })
-  on('session.id', () => ({ value: 'me' }))
-  on('session.info', () => ({ value: { transcriptPath: '/x/me.jsonl' } as never }))
-  on('fs.list', () => ({ value: [{ name: '10.json', kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false }] }))
-  on('fs.read', () => ({ value: JSON.stringify(RECORDS[0]) }))
-  on('process.run', (_, e) => ({
-    value: { exitCode: 0, stdout: answer(e.argv), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
-  }))
-  on('agent.spawn', () => ({ model: 'sonnet', agentId: 'a1' }))
-  return { clock, panes }
-}
-
-function spawn($: Engine) {
-  return $.agent.spawn({ tool_use_id: 't1', prompt: 'look', description: 'Look', subagentType: 'Explore' } as Parameters<Engine['agent']['spawn']>[0])
-}
-
-test('subagents started together share one pane beside the agent, without taking the focus', async ($, on) => {
-  const { clock, panes } = helperWorld(on)
-  await Promise.all([spawn($), spawn($)])
-  await clock.settle()
-  expect(panes.length).toBe(1)
-  const line = panes[0]?.argv.join(' ')
-  expect(line).toContain('-b block:mine --split=right')
-  expect(line).toContain('--label Agents --focus=false')
-  expect(line).toContain('/x/me/subagents')
-})
-
-test('subagents join the column a dev server already stands in', async ($, on) => {
-  const { clock, panes } = helperWorld(on, { REX_BLOCK: 'block:mine' }, ['block:server'])
-  await spawn($)
-  await clock.settle()
-  expect(panes[0]?.argv.join(' ')).toContain('-b block:server --split=below')
-})
-
-test('outside Rex no pane opens', async ($, on) => {
-  const { clock, panes } = helperWorld(on, {})
-  await spawn($)
-  await clock.settle()
-  expect(panes).toEqual([])
 })
 
 test('an opened tab runs its command and answers with the new pane', async ($, on) => {

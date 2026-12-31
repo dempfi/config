@@ -47,7 +47,7 @@ In Rex, a session is an area of the user's life (such as Personal or Work), a ta
 - The areas are the user's. Never create, rename or close a session unasked.
 - Leave the focus where the user has it.
 
-Subagents show themselves in one pane of the same column. Open nothing for them.
+Open nothing for subagents.
 
 Every tab and pane carries a name of one or two words saying what the work is about, with a capital first letter: `Billing`, `Paper draft`, `Dev server`. Never a sentence, a path, a command, or a ticket or channel id.
 

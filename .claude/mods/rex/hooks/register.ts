@@ -1,5 +1,4 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { helperCommand } from './helpers.ts'
 import {
   type Pane,
   type PlacedPane,
@@ -36,7 +35,6 @@ import {
   type Window,
   appSessions,
   chord,
-  columnFoot,
   isPlace,
   isShownRemotely,
   isUnnamed,
@@ -61,8 +59,6 @@ const DIALOG_MARK = '[permission dialog on screen]'
 type OwnPane = { at: Anchor; window: Window; session: SessionRecord }
 
 const lastRead = new Map<string, string>()
-let agentsPane: string | undefined
-let opening: Promise<unknown> = Promise.resolve()
 
 const PANE = { type: 'string', description: 'tty (ttys002), Claude session name, or pane id' }
 
@@ -376,23 +372,6 @@ async function ownPane($: EngineInterface) {
   return window && self ? { at, window, session: self } : undefined
 }
 
-function inTurn(work: () => Promise<void>) {
-  opening = opening.then(work).catch(() => undefined)
-  return opening
-}
-
-async function showAgents($: EngineInterface) {
-  const own = await ownPane($)
-  if (!own) return
-  const present = own.window.layers.flatMap(layer => layer.blocks.map(block => block.block_id))
-  if (agentsPane !== undefined && present.includes(agentsPane)) return
-  const { transcriptPath } = await $.session.info()
-  const view = ['node', `${$.plugin.root}/views/agents.ts`, `${transcriptPath.replace(/\.jsonl$/, '')}/subagents`, String(own.session.pid)]
-  const split = helperCommand(own.at, columnFoot(own.window, own.at.block), 'Agents')
-  const { block_ids: [pane] } = await rexJson<{ block_ids: [string] }>($, [...split, '--', ...view])
-  agentsPane = pane
-}
-
 async function label($: EngineInterface, own: OwnPane, name: string) {
   await rex($, ['window', 'rename', '-s', own.at.session, own.window.window_id, renamed(own.window.label, name)])
   await rex($, ['block', 'rename', '-s', own.at.session, own.at.block, name])
@@ -546,12 +525,6 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await registerTools($)
     return next(e)
-  })
-
-  on('agent.spawn', async ($, e, next) => {
-    const started = await next(e)
-    if (started.agentId && (await $.env.get('REX_BLOCK'))) void inTurn(() => showAgents($))
-    return started
   })
 
   on('tool.call', { tool: /^mcp__rex__/ }, async ($, e) => {

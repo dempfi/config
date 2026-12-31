@@ -16,13 +16,7 @@ export type Window = {
   layers: Layer[]
 }
 
-export type Layer = { layout: Layout; blocks: { block_id: string; creator_name: string; owner?: string }[] }
-
-type Rect = [x: number, y: number, width: number, height: number]
-type Leaf = { rect: Rect; block_id: string }
-export type Layout = Leaf | { rect: Rect; split: { before: Layout; after: Layout } }
-
-const ROUNDING = 0.001
+export type Layer = { blocks: { block_id: string; creator_name: string; owner?: string }[] }
 
 export type Client = { client_id: string; info?: { kind: string }; principal: { transport: string }; session_ids?: string[] }
 
@@ -48,17 +42,6 @@ end
 
 export function windowOf(view: View, block: string) {
   return view.windows.find(window => window.layers.some(layer => layer.blocks.some(one => one.block_id === block)))
-}
-
-function leaves(layout: Layout): Leaf[] {
-  return 'split' in layout ? [layout.split.before, layout.split.after].flatMap(leaves) : [layout]
-}
-
-export function columnFoot(window: Window, block: string) {
-  const panes = window.layers.filter(layer => layer.blocks.some(one => one.block_id === block)).flatMap(layer => leaves(layer.layout))
-  return panes
-    .filter(({ rect: [x] }) => panes.some(({ block_id, rect: [left, , width] }) => block_id === block && x >= left + width - ROUNDING))
-    .sort((a, b) => b.rect[1] - a.rect[1] || a.rect[0] - b.rect[0])[0]?.block_id
 }
 
 export function isUnnamed(window: Window) {
