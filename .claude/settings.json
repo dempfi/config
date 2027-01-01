@@ -189,6 +189,16 @@
         ]
       }
     ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/subagent-language.cjs"
+          }
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "hooks": [
@@ -255,6 +265,7 @@
       }
     }
   },
+  "outputStyle": "STE",
   "effortLevel": "high",
   "modelSettings": {
     "claude-opus-5": {
