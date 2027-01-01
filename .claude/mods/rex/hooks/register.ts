@@ -59,7 +59,7 @@ const WAIT_GRACE = 10
 const NAME_THE_SESSION =
   'This session has no name of its own yet. Your first action on this request, even a short question, is a mcp__rex__name call that names it after its subject in one or two words, e.g. Billing for invoice work. Do not mention it in your reply. Only a request with no subject, such as a greeting, waits for the next one.'
 const renameWhenMoved = (name: string) =>
-  `This session is named ${name}. When this request moves the work to a different subject, first call mcp__rex__name with one or two words for the new one, and do not mention it in your reply. A step within the same work keeps the name.`
+  `This session is named ${name}. Compare that name with what the work is about now, this request included. When it names an earlier subject, or only a kind of work such as a review or a fix, first call mcp__rex__name with one or two words for the current subject, and do not mention it in your reply. A name that still fits stays, also when the work moves to its next step.`
 const DIALOG_MARK = '[permission dialog on screen]'
 
 type OwnPane = { at: Anchor; window: Window; pane: Block; session: SessionRecord }
