@@ -26,18 +26,22 @@ import {
   tail,
   unseen,
 } from './panes.ts'
+import { type Kept, type Name, type Seen, isShort, settled } from './names.ts'
 import {
   type Anchor,
+  type Block,
   type Client,
   PLACES,
   type View,
   WAIT_UNTIL_RESTED,
   type Window,
   appSessions,
+  blocksOf,
   chord,
   isPlace,
   isShownRemotely,
   isUnnamed,
+  isUnnamedBlock,
   openCommand,
   placedPanes,
   screenRows,
@@ -54,9 +58,11 @@ const WAIT_MAX = 590
 const WAIT_GRACE = 10
 const NAME_THE_SESSION =
   'This session has no name of its own yet. Your first action on this request, even a short question, is a mcp__rex__name call that names it after its subject in one or two words, e.g. Billing for invoice work. Do not mention it in your reply. Only a request with no subject, such as a greeting, waits for the next one.'
+const renameWhenMoved = (name: string) =>
+  `This session is named ${name}. When this request moves the work to a different subject, first call mcp__rex__name with one or two words for the new one, and do not mention it in your reply. A step within the same work keeps the name.`
 const DIALOG_MARK = '[permission dialog on screen]'
 
-type OwnPane = { at: Anchor; window: Window; session: SessionRecord }
+type OwnPane = { at: Anchor; window: Window; pane: Block; session: SessionRecord }
 
 const lastRead = new Map<string, string>()
 
@@ -369,20 +375,49 @@ async function ownPane($: EngineInterface) {
   ])
   const window = windowOf(view, block)
   const self = sessions.find(session => session.sessionId === String(id) && session.pid === foreground?.pid)
-  return window && self ? { at, window, session: self } : undefined
+  const pane = window && blocksOf(window).find(one => one.block_id === block)
+  return window && pane && self ? { at, window, pane, session: self } : undefined
+}
+
+function leadsTab({ window, pane }: OwnPane) {
+  return blocksOf(window)[0] === pane
+}
+
+function seen(own: OwnPane): Seen {
+  const tab = isUnnamed(own.window) ? undefined : tabName(own.window.label)
+  const pane = isUnnamedBlock(own.pane) ? undefined : own.pane.label
+  return {
+    session: own.session.nameSource === 'user' ? own.session.name : undefined,
+    place: leadsTab(own) ? tab : pane,
+  }
+}
+
+const nameKey = (own: OwnPane) => `name:${own.session.sessionId}`
+
+async function nameOf($: EngineInterface, own: OwnPane) {
+  return settled((await $.store.get(nameKey(own))) as Kept | undefined, seen(own))
+}
+
+async function keep($: EngineInterface, own: OwnPane, name: Name) {
+  const kept: Kept = { ...name, session: own.session.name }
+  await $.store.set(nameKey(own), kept)
+  await label($, own, name.text)
 }
 
 async function label($: EngineInterface, own: OwnPane, name: string) {
-  await rex($, ['window', 'rename', '-s', own.at.session, own.window.window_id, renamed(own.window.label, name)])
-  await rex($, ['block', 'rename', '-s', own.at.session, own.at.block, name])
+  if (leadsTab(own) && tabName(own.window.label) !== name)
+    await rex($, ['window', 'rename', '-s', own.at.session, own.window.window_id, renamed(own.window.label, name)])
+  if (own.pane.label !== name) await rex($, ['block', 'rename', '-s', own.at.session, own.at.block, name])
 }
 
-async function nameSession($: EngineInterface, name: string) {
+async function nameSession($: EngineInterface, text: string) {
+  if (!isShort(text)) return reply('A session name is one or two words, e.g. Billing or Paper draft.', true)
   const own = await ownPane($)
   if (!own) return reply('This session runs outside Rex.', true)
-  if (own.session.nameSource === 'user') return reply(`The user named this session ${own.session.name}; that name stays.`, true)
-  await label($, own, name)
-  return reply(`Named ${name}.`)
+  const current = await nameOf($, own)
+  if (current?.by === 'user') return reply(`The user named this session ${current.text}; that name stays.`, true)
+  await keep($, own, { text, by: 'agent' })
+  return reply(`Named ${text}.`)
 }
 
 async function serve($: EngineInterface, name: string, args: Record<string, unknown>) {
@@ -514,12 +549,14 @@ export const register: Register = on => {
     const result = await next(e)
     const own = await ownPane($).catch(() => undefined)
     if (!own) return result
-    if (own.session.nameSource === 'user' && own.session.name) {
-      if (tabName(own.window.label) !== own.session.name) await label($, own, own.session.name)
-      return result
+    const name = await nameOf($, own)
+    if (!name) return { ...result, additionalContext: [...(result.additionalContext ?? []), NAME_THE_SESSION] }
+    await keep($, own, name)
+    return {
+      ...result,
+      ...(own.session.name === name.text ? {} : { sessionTitle: name.text }),
+      ...(name.by === 'agent' ? { additionalContext: [...(result.additionalContext ?? []), renameWhenMoved(name.text)] } : {}),
     }
-    if (!isUnnamed(own.window)) return { ...result, sessionTitle: tabName(own.window.label) }
-    return { ...result, additionalContext: [...(result.additionalContext ?? []), NAME_THE_SESSION] }
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {

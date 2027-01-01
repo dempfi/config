@@ -1,5 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import type { Kept } from './names.ts'
+
+const BILLING: Kept = { text: 'Billing', by: 'agent', session: 'Billing' }
 
 type Engine = Parameters<TestBody>[0]
 type On = Parameters<TestBody>[1]
@@ -21,15 +24,23 @@ const VIEW = {
   })),
 }
 
-type Rex = { tab?: string; named?: string; transport?: string; report?: { state: string; kind?: string; msg?: string } }
+type Rex = { tab?: string; pane?: string; lead?: string; kept?: Kept; named?: string; transport?: string; report?: { state: string; kind?: string; msg?: string } }
 
 const RECORDS = [
   { pid: 10, sessionId: 'me', name: 'Mine' },
   { pid: 11, sessionId: 'w', name: 'Worker', status: 'idle' },
 ]
 
-function world(on: On, screen: string, { tab = 'mine', named, transport = 'unix', report }: Rex = {}) {
-  const view = { ...VIEW, windows: VIEW.windows.map((window, index) => (index === 0 ? { ...window, label: tab } : window)) }
+function world(on: On, screen: string, { tab = 'mine', pane = 'shell', lead, kept, named, transport = 'unix', report }: Rex = {}) {
+  const block = (id: string, label: string) => ({ block_id: id, label, creator_name: TERMINAL, owner: 'client:app' })
+  const mine = { layers: [{ blocks: [...(lead ? [block(lead, tab)] : []), block('block:mine', pane)] }] }
+  const view = { ...VIEW, windows: VIEW.windows.map((window, index) => (index === 0 ? { ...window, ...mine, label: tab } : window)) }
+  const stored = new Map<string, unknown>(kept ? [['name:me', kept]] : [])
+  on('store.get', (_, e) => ({ value: stored.get(e.key) }))
+  on('store.set', (_, e) => {
+    stored.set(e.key, e.value)
+    return { value: undefined }
+  })
   const client = { client_id: 'client:app', info: { kind: 'app' }, principal: { transport }, session_ids: [SESSION] }
   const sent: string[] = []
   const pidOf = (argv: readonly string[]) => (argv.includes('block:mine') ? 10 : 11)
@@ -148,10 +159,44 @@ test('a new name keeps the color of the tab', async ($, on) => {
 })
 
 test('a name the user gave the session stays', async ($, on) => {
-  const sent = world(on, '', { tab: 'Mine', named: 'user' })
-  const ran = await call($, 'name', { name: 'billing' })
+  const sent = world(on, '', { tab: 'Billing', named: 'user', kept: BILLING })
+  const ran = await call($, 'name', { name: 'paper draft' })
   expect(ran.deny).toContain('Mine')
   expect(sent).toEqual([])
+})
+
+test('a session whose names drifted apart before renames itself', async ($, on) => {
+  const sent = world(on, '', { tab: 'Billing', named: 'user' })
+  const ran = await call($, 'name', { name: 'invoices' })
+  expect(ran.deny).toBe(undefined)
+  expect(sent[0]).toBe('rex window rename -s block:mine window:00000001 Invoices')
+})
+
+test('a session renames itself after its own name reached Claude Code', async ($, on) => {
+  const sent = world(on, '', { tab: 'Mine', named: 'user' })
+  const ran = await call($, 'name', { name: 'billing' })
+  expect(ran.deny).toBe(undefined)
+  expect(sent[0]).toBe('rex window rename -s block:mine window:00000001 Billing')
+})
+
+test('a name of more than two words is refused', async ($, on) => {
+  const sent = world(on, '', { tab: 'Mine' })
+  const ran = await call($, 'name', { name: 'fix the invoices' })
+  expect(ran.deny).toContain('one or two words')
+  expect(sent).toEqual([])
+})
+
+test('a pane that lost the name gets it back while the tab still has it', async ($, on) => {
+  on('classic.UserPromptSubmit', () => ({}))
+  const sent = world(on, '', { tab: 'Mine', pane: 'shell', named: 'user' })
+  await $.classic.UserPromptSubmit(PROMPT)
+  expect(sent).toEqual(['rex block rename -s block:mine block:mine Mine'])
+})
+
+test('a session in a split beside another one names only its pane', async ($, on) => {
+  const sent = world(on, '', { tab: 'Billing', pane: 'shell', lead: 'block:other' })
+  await call($, 'name', { name: 'invoices' })
+  expect(sent).toEqual(['rex block rename -s block:mine block:mine Invoices'])
 })
 
 test('the tab and pane take the name the user gave the session', async ($, on) => {
@@ -162,9 +207,16 @@ test('the tab and pane take the name the user gave the session', async ($, on) =
   expect(sent).toEqual(['rex window rename -s block:mine window:00000001 Mine', 'rex block rename -s block:mine block:mine Mine'])
 })
 
-test('a named tab is left alone', async ($, on) => {
+test('a named session is asked for a new name only when the subject moves', async ($, on) => {
   on('classic.UserPromptSubmit', () => ({}))
   world(on, '', { tab: 'billing' })
+  const told = await $.classic.UserPromptSubmit(PROMPT)
+  expect(told.additionalContext?.join()).toContain('named billing')
+})
+
+test('a session the user named is not asked for another name', async ($, on) => {
+  on('classic.UserPromptSubmit', () => ({}))
+  world(on, '', { tab: 'Billing', named: 'user', kept: BILLING })
   const told = await $.classic.UserPromptSubmit(PROMPT)
   expect(told.additionalContext).toBe(undefined)
 })

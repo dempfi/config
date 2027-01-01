@@ -16,7 +16,9 @@ export type Window = {
   layers: Layer[]
 }
 
-export type Layer = { blocks: { block_id: string; creator_name: string; owner?: string }[] }
+export type Block = { block_id: string; label: string; creator_name: string; owner?: string }
+
+export type Layer = { blocks: Block[] }
 
 export type Client = { client_id: string; info?: { kind: string }; principal: { transport: string }; session_ids?: string[] }
 
@@ -46,6 +48,14 @@ export function windowOf(view: View, block: string) {
 
 export function isUnnamed(window: Window) {
   return window.label === `Window ${window.window_id.slice(-8)}`
+}
+
+export function blocksOf(window: Window) {
+  return window.layers.flatMap(layer => layer.blocks)
+}
+
+export function isUnnamedBlock(block: Block) {
+  return block.label === 'shell'
 }
 
 export function isShownRemotely(view: View, block: string, clients: Client[]) {

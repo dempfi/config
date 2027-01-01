@@ -116,7 +116,12 @@ parse. Changing that means the guard silently stops guarding.
     or link opens on the computer the user is sitting at, also when they view the session remotely.
     A session names itself in one or two words before the work starts, and its tab and pane take
     the name at once; the Claude Code session takes it at the next prompt, the only moment a hook
-    may set it. A name the user gave a session stays, and the tab and pane follow it. Tabs are
+    may set it. Every prompt brings the three names back in step and reminds the session to take a
+    new name when its subject moves. The mod remembers the name each session agreed on, because
+    Claude Code can list a name set by a hook as one the user typed. A name the user gave with
+    `/rename` stays, and the tab and pane follow it; a tab renamed in Rex passes its name to the
+    session. In a split, the leftmost pane's session names the tab, and any other names only its
+    pane. Tabs are
     marked with a colored circle, so a project's tabs group by color. A session that
     needs the user raises a macOS notification through `terminal-notifier`, and clicking it focuses
     the pane.

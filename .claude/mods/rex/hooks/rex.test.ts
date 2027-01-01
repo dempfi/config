@@ -14,7 +14,7 @@ const VIEW: View = {
       window_id: 'window:01a2-7bf87995',
       label: 'Window 7bf87995',
       focused_block_id: 'block:a',
-      layers: [{ blocks: [{ block_id: 'block:a', creator_name: TERMINAL, owner: 'client:app' }] }],
+      layers: [{ blocks: [{ block_id: 'block:a', label: 'shell', creator_name: TERMINAL, owner: 'client:app' }] }],
     },
     {
       window_id: 'window:2',
@@ -23,11 +23,11 @@ const VIEW: View = {
       layers: [
         {
           blocks: [
-            { block_id: 'block:b', creator_name: TERMINAL },
-            { block_id: 'block:c', creator_name: TERMINAL },
+            { block_id: 'block:b', label: 'shell', creator_name: TERMINAL },
+            { block_id: 'block:c', label: 'shell', creator_name: TERMINAL },
           ],
         },
-        { blocks: [{ block_id: 'block:d', creator_name: 'com.example.viewer' }] },
+        { blocks: [{ block_id: 'block:d', label: 'viewer', creator_name: 'com.example.viewer' }] },
       ],
     },
   ],
