@@ -58,7 +58,8 @@ const WAIT_MAX = 590
 const WAIT_GRACE = 10
 const NAME_THE_SESSION =
   'This session has no name of its own yet. Your first action on this request, even a short question, is a mcp__rex__name call that names it after its subject in one or two words, e.g. Billing for invoice work. Do not mention it in your reply. Only a request with no subject, such as a greeting, waits for the next one.'
-const renameWhenMoved = (name: string) =>
+const TYPED: ReadonlySet<string> = new Set(['composer', 'bridge'])
+const renameWhenMoved =(name: string) =>
   `This session is named ${name}. Compare that name with what the work is about now, this request included. When it names an earlier subject, or only a kind of work such as a review or a fix, first call mcp__rex__name with one or two words for the current subject, and do not mention it in your reply. A name that still fits stays, also when the work moves to its next step.`
 const DIALOG_MARK = '[permission dialog on screen]'
 
@@ -550,13 +551,18 @@ export const register: Register = on => {
     const own = await ownPane($).catch(() => undefined)
     if (!own) return result
     const name = await nameOf($, own)
-    if (!name) return { ...result, additionalContext: [...(result.additionalContext ?? []), NAME_THE_SESSION] }
+    if (!name) return result
     await keep($, own, name)
-    return {
-      ...result,
-      ...(own.session.name === name.text ? {} : { sessionTitle: name.text }),
-      ...(name.by === 'agent' ? { additionalContext: [...(result.additionalContext ?? []), renameWhenMoved(name.text)] } : {}),
-    }
+    return own.session.name === name.text ? result : { ...result, sessionTitle: name.text }
+  }).catch(($, e, next) => next(e))
+
+  on('prompt.submit', async ($, e, next) => {
+    if (!TYPED.has(e.origin.kind)) return next(e)
+    const own = await ownPane($).catch(() => undefined)
+    if (!own) return next(e)
+    const name = await nameOf($, own)
+    if (name?.by === 'user') return next(e)
+    return next({ ...e, context: [...(e.context ?? []), name ? renameWhenMoved(name.text) : NAME_THE_SESSION] })
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {

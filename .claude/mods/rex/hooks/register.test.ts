@@ -138,11 +138,24 @@ test('a file opens on the computer of a user who views the session remotely', as
 
 const PROMPT = { prompt: 'fix the invoices' } as Parameters<Engine['classic']['UserPromptSubmit']>[0]
 
+async function toldWith($: Engine, on: On, kind: 'composer' | 'task-notification') {
+  const told: string[] = []
+  on('prompt.submit', (_, e) => {
+    told.push(...(e.context ?? []))
+    return { text: e.text }
+  })
+  await $.prompt.submit({ text: 'fix the invoices', wait: false, origin: { kind } })
+  return told.join()
+}
+
 test('a prompt in a tab with its default name tells the session to name itself', async ($, on) => {
-  on('classic.UserPromptSubmit', () => ({}))
   world(on, '', { tab: 'Window 00000001' })
-  const told = await $.classic.UserPromptSubmit(PROMPT)
-  expect(told.additionalContext?.join()).toContain('mcp__rex__name')
+  expect(await toldWith($, on, 'composer')).toContain('mcp__rex__name')
+})
+
+test('a message nobody typed brings no word about the name', async ($, on) => {
+  world(on, '', { tab: 'billing' })
+  expect(await toldWith($, on, 'task-notification')).toBe('')
 })
 
 test('a session that names itself names its tab and pane', async ($, on) => {
@@ -207,18 +220,14 @@ test('the tab and pane take the name the user gave the session', async ($, on) =
   expect(sent).toEqual(['rex window rename -s block:mine window:00000001 Mine', 'rex block rename -s block:mine block:mine Mine'])
 })
 
-test('a named session is asked for a new name only when the subject moves', async ($, on) => {
-  on('classic.UserPromptSubmit', () => ({}))
+test('a typed message has the session check its name', async ($, on) => {
   world(on, '', { tab: 'billing' })
-  const told = await $.classic.UserPromptSubmit(PROMPT)
-  expect(told.additionalContext?.join()).toContain('named billing')
+  expect(await toldWith($, on, 'composer')).toContain('named billing')
 })
 
 test('a session the user named is not asked for another name', async ($, on) => {
-  on('classic.UserPromptSubmit', () => ({}))
   world(on, '', { tab: 'Billing', named: 'user', kept: BILLING })
-  const told = await $.classic.UserPromptSubmit(PROMPT)
-  expect(told.additionalContext).toBe(undefined)
+  expect(await toldWith($, on, 'composer')).toBe('')
 })
 
 test('the session takes the name of its tab', async ($, on) => {
