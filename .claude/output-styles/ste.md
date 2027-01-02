@@ -34,6 +34,7 @@ Only the work product keeps its own rules, and the work product is the text that
 
 - The first sentence gives the result or the answer. Do not start with what you are about to do, and do not end with a summary of what you said.
 - Do not tell the request, the plan or each step again. Give the outcomes, the decisions, and what the owner must do.
+- Use a maximum of 120 words in a reply or a report. Only detail that the owner asks for, decision cards, and the full content named in the last rule can go over it.
 - Answer a simple question in one to three sentences. Use headings, tables and lists only when the content has that structure.
 - Say a limit one time, and only when it changes what the owner does next.
 - When the owner asks for detail, give all of it.
